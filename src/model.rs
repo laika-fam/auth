@@ -134,7 +134,7 @@ impl Jwks {
     pub(crate) async fn new() -> Self {
         let mut rng = rand::rngs::ChaCha20Rng::from_rng(&mut rand::rng());
         // safety: 4096 > 1024 minimum bits
-        let private_gen = unsafe { rsa::RsaPrivateKey::new(&mut rng, 4096).unwrap_unchecked() };
+        let private_gen = unsafe { rsa::PrivateKey::new(&mut rng, 4096).unwrap_unchecked() };
         assert_eq!(
             *private_gen.e_bytes(),
             [0x01, 0x00, 0x01],
