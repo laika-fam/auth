@@ -24,8 +24,8 @@ struct ClientDef {
 static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
     "https://open.spotify.com/track/1uB20TujpjHQZpFRxsbnI7" => ClientDef {
         redirect_uris: &[
-            "https://paste.laggy.computer/api/auth/oauth2/callback/laggy.computer",
-            "http://localhost:4321/api/auth/oauth2/callback/laggy.computer",
+            "https://paste.laggy.computer/api/auth/callback/laggy.computer",
+            "http://localhost:4321/api/auth/callback/laggy.computer",
         ],
     },
     "https://open.spotify.com/track/2xtP8RNbo2BEMzLX7tK7aq" => ClientDef {
@@ -94,6 +94,7 @@ pub(crate) async fn get(
             .with_status_code(StatusCode::BAD_REQUEST);
     }
 
+    dbg!(&query.client_id, query.redirect_uri.as_str());
     if !allowed(&query.client_id, query.redirect_uri.as_str()) {
         return Err(anyhow!("nuh uh")).with_status_code(StatusCode::BAD_REQUEST);
     }
