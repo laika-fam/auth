@@ -94,7 +94,6 @@ pub(crate) async fn get(
             .with_status_code(StatusCode::BAD_REQUEST);
     }
 
-    dbg!(&query.client_id, query.redirect_uri.as_str());
     if !allowed(&query.client_id, query.redirect_uri.as_str()) {
         return Err(anyhow!("nuh uh")).with_status_code(StatusCode::BAD_REQUEST);
     }
