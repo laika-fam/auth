@@ -69,7 +69,7 @@ where
 
 impl AppState {
     pub async fn new() -> Self {
-        let config = aws_config::load_defaults(aws_config::BehaviorVersion::v2026_11_10()).await;
+        let config = aws_config::load_defaults(aws_config::BehaviorVersion::v2026_12_14()).await;
         let aws = aws_sdk_s3::Client::new(&config);
 
         let keys = if let Ok(bucket_name) = std::env::var("AWS_S3_BUCKET_NAME") {
