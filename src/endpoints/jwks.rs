@@ -9,7 +9,7 @@ use axum::response::IntoResponse as _;
 pub(crate) async fn get(State(state): State<AppState>) -> Response<axum::body::Body> {
     let Jwks { ref public, .. } = state.keys;
 
-    let mut r = axum::Json(public).into_response();
+    let mut r = axum::Json(serde_json::json!({ "keys": [public] })).into_response();
     r.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
         const { HeaderValue::from_static("no-store") },
