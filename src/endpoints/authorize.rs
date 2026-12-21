@@ -39,6 +39,11 @@ static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
             "http://localhost:8787/api/login/oauth/cb",
             "https://beetroot.farm/api/login/oauth/cb",
         ],
+    },
+    "https://open.spotify.com/track/12Be8mPRqoT9lk44WQv6uB" => ClientDef {
+        redirect_uris: &[
+            "https://files2.laggy.computer/apps/user_oidc/code",
+        ],
     }
 };
 
