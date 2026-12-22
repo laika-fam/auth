@@ -1,5 +1,5 @@
 create table client_whitelist (
-    id uuid primary key,
+    id uuid primary key default gen_random_uuid(),
     client_id varchar not null,
     email varchar not null
 );
