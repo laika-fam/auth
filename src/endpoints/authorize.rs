@@ -48,7 +48,7 @@ pub static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
     },
     "https://open.spotify.com/track/12Be8mPRqoT9lk44WQv6uB" => ClientDef {
         redirect_uris: &[
-            "https://files2.laggy.computer/apps/user_oidc/code",
+            "https://files.laggy.computer/apps/user_oidc/code",
         ],
         whitelist_group: Some("nextcloud")
     }
