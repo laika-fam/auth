@@ -29,7 +29,7 @@ pub static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
             "https://paste.laggy.computer/api/auth/callback/laggy.computer",
             "http://localhost:4321/api/auth/callback/laggy.computer",
         ],
-        whitelist_group: None,
+        whitelist_group: Some("paste"),
     },
     "https://open.spotify.com/track/2xtP8RNbo2BEMzLX7tK7aq" => ClientDef {
         redirect_uris: &[

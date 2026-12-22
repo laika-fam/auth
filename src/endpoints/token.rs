@@ -185,7 +185,7 @@ pub(crate) async fn post(
                 access_token: access_token_id,
                 // guaranteed nonzero
                 refresh_token: uuid::NonNilUuid::new(refresh_token_id),
-                id_token: &access_jwt,
+                id_token: dbg!(&access_jwt),
                 expires_in: state.access_token_ttl.as_secs(),
                 google_access_token: auth_code.session.google_access_token.as_deref(),
                 google_refresh_token: auth_code.session.google_refresh_token.as_deref(),
@@ -323,7 +323,7 @@ pub(crate) async fn post(
                 token_type: "Bearer",
                 access_token: new_access_token_id,
                 refresh_token: None,
-                id_token: &access_jwt,
+                id_token: dbg!(&access_jwt),
                 expires_in: state.access_token_ttl.as_secs(),
                 google_access_token: new_google_access_token.as_deref(),
                 google_refresh_token: refresh_token_stored.google_refresh_token.as_deref(),

@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::db::schema::client_whitelist;
+use crate::db::schema::group_whitelist;
 use crate::endpoints::authorize::CLIENTS;
 use crate::endpoints::authorize::found_redirect;
 use crate::model::AuthCode;
@@ -118,12 +118,12 @@ pub(super) async fn get(
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
     let client_def = &CLIENTS[&backing_state.client_id];
-    if client_def.whitelist_group.is_some()
+    if let Some(group) = client_def.whitelist_group
         && !diesel::select(exists(
-            client_whitelist::dsl::client_whitelist.filter(
-                client_whitelist::client_id
-                    .eq(&backing_state.client_id)
-                    .and(client_whitelist::email.eq(&userinfo.email)),
+            group_whitelist::dsl::group_whitelist.filter(
+                group_whitelist::group_
+                    .eq(&group)
+                    .and(group_whitelist::email.eq(&userinfo.email)),
             ),
         ))
         .get_result::<bool>(&mut db)
@@ -132,7 +132,7 @@ pub(super) async fn get(
         let redirect_url = Arc::make_mut(&mut backing_state.redirect_uri);
         {
             let mut query_pairs = redirect_url.query_pairs_mut();
-            query_pairs.append_pair("error", "not_whitelisted");
+            query_pairs.append_pair("error", "access_denied");
             if let Some(passed_state) = backing_state.state {
                 query_pairs.append_pair("state", &passed_state);
             }

@@ -28,7 +28,6 @@ use core::ops::Deref;
 use core::str::FromStr;
 use diesel_async::AsyncPgConnection;
 use diesel_async::pooled_connection::AsyncDieselConnectionManager;
-use diesel_async::pooled_connection::deadpool::Object;
 use diesel_async::pooled_connection::deadpool::Pool;
 use std::sync::Arc;
 

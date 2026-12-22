@@ -1,8 +1,8 @@
-create table client_whitelist (
+create table group_whitelist (
     id uuid primary key default gen_random_uuid(),
-    client_id varchar not null,
+    group_ varchar not null,
     email varchar not null
 );
 
-create index client_whitelist_client_id on client_whitelist (client_id);
-create unique index client_whitelist_client_id_email on client_whitelist (client_id, email);
+create index group_whitelist_group_ on group_whitelist (group_);
+create unique index group_whitelist_group__email on group_whitelist (group_, email);
