@@ -24,35 +24,37 @@ use std::sync::Arc;
 
 pub struct ClientDef {
     pub redirect_uris: &'static [&'static str],
-    pub whitelisted: bool,
+    pub whitelist_group: Option<&'static str>,
 }
 
+// clients are mutually independent, for now
 pub static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
     "https://open.spotify.com/track/1uB20TujpjHQZpFRxsbnI7" => ClientDef {
         redirect_uris: &[
             "https://paste.laggy.computer/api/auth/callback/laggy.computer",
             "http://localhost:4321/api/auth/callback/laggy.computer",
         ],
-        whitelisted: false,
+        whitelist_group: None,
     },
     "https://open.spotify.com/track/2xtP8RNbo2BEMzLX7tK7aq" => ClientDef {
         redirect_uris: &[
             "http://localhost:4126/auth/cb",
             "https://files.laggy.computer/auth/cb",
         ],
-        whitelisted: false,    },
+        whitelist_group: None,
+    },
     "https://open.spotify.com/track/1VLZs2A4GUrd8jCZJRiTzb" => ClientDef {
         redirect_uris: &[
             "http://localhost:8787/api/login/oauth/cb",
             "https://beetroot.farm/api/login/oauth/cb",
         ],
-        whitelisted: false,
+        whitelist_group: None,
     },
     "https://open.spotify.com/track/12Be8mPRqoT9lk44WQv6uB" => ClientDef {
         redirect_uris: &[
             "https://files2.laggy.computer/apps/user_oidc/code",
         ],
-        whitelisted: true,
+        whitelist_group: Some("nextcloud")
     }
 };
 

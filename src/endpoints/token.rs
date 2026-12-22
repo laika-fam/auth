@@ -1,5 +1,6 @@
 use crate::AppState;
 use crate::db::schema::refresh_token;
+use crate::endpoints::authorize::CLIENTS;
 use crate::model::AccessToken;
 use crate::model::RefreshTokenInsert;
 use crate::model::RefreshTokenSelect;
@@ -58,6 +59,7 @@ struct AccessTokenClaims<'o> {
     aud: &'o str,
     // issuer
     iss: &'o str,
+    groups: Vec<&'static str>,
     // issued at
     #[serde(with = "chrono::serde::ts_seconds")]
     iat: chrono::DateTime<Utc>,
@@ -130,6 +132,13 @@ pub(crate) async fn post(
                     picture: auth_code.session.picture.as_deref(),
                     aud: &auth_code.client_id,
                     iss: &state.issuer,
+                    groups: {
+                        let mut groups = vec![];
+                        if let Some(g) = &CLIENTS[&auth_code.client_id].whitelist_group {
+                            groups.push(*g);
+                        }
+                        groups
+                    },
                     iat: issued_at,
                     exp: access_token_expires_at,
                 },
@@ -281,6 +290,13 @@ pub(crate) async fn post(
                     picture: refresh_token_stored.picture.as_deref(),
                     aud: &refresh_token_stored.client_id,
                     iss: &state.issuer,
+                    groups: {
+                        let mut groups = vec![];
+                        if let Some(g) = &CLIENTS[&refresh_token_stored.client_id].whitelist_group {
+                            groups.push(*g);
+                        }
+                        groups
+                    },
                     iat: issued_at,
                     exp: access_token_expires_at,
                 },
