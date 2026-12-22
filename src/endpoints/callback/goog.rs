@@ -118,7 +118,7 @@ pub(super) async fn get(
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
     let client_def = &CLIENTS[&backing_state.client_id];
-    if client_def.whitelisted
+    if client_def.whitelist_group.is_some()
         && !diesel::select(exists(
             client_whitelist::dsl::client_whitelist.filter(
                 client_whitelist::client_id
