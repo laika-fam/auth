@@ -31,13 +31,14 @@ pub static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
         ],
         whitelist_group: Some("paste"),
     },
-    "https://open.spotify.com/track/2xtP8RNbo2BEMzLX7tK7aq" => ClientDef {
-        redirect_uris: &[
-            "http://localhost:4126/auth/cb",
-            "https://files.laggy.computer/auth/cb",
-        ],
-        whitelist_group: None,
-    },
+    // old files service is offline
+    // "https://open.spotify.com/track/2xtP8RNbo2BEMzLX7tK7aq" => ClientDef {
+    //     redirect_uris: &[
+    //         "http://localhost:4126/auth/cb",
+    //         "https://files.laggy.computer/auth/cb",
+    //     ],
+    //     whitelist_group: None,
+    // },
     "https://open.spotify.com/track/1VLZs2A4GUrd8jCZJRiTzb" => ClientDef {
         redirect_uris: &[
             "http://localhost:8787/api/login/oauth/cb",
