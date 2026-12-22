@@ -59,7 +59,7 @@ struct AccessTokenClaims<'o> {
     aud: &'o str,
     // issuer
     iss: &'o str,
-    groups: Vec<&'static str>,
+    groups: Vec<String>,
     // issued at
     #[serde(with = "chrono::serde::ts_seconds")]
     iat: chrono::DateTime<Utc>,
@@ -135,7 +135,7 @@ pub(crate) async fn post(
                     groups: {
                         let mut groups = vec![];
                         if let Some(g) = &CLIENTS[&auth_code.client_id].whitelist_group {
-                            groups.push(*g);
+                            groups.push(g.to_owned());
                         }
                         groups
                     },
@@ -293,7 +293,7 @@ pub(crate) async fn post(
                     groups: {
                         let mut groups = vec![];
                         if let Some(g) = &CLIENTS[&refresh_token_stored.client_id].whitelist_group {
-                            groups.push(*g);
+                            groups.push(g.to_owned());
                         }
                         groups
                     },

@@ -1,7 +1,5 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::PgConnectionFromPool;
-use crate::db::schema::client_whitelist;
 use crate::endpoints::callback::goog;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
@@ -15,9 +13,6 @@ use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
-use diesel::QueryDsl;
-use diesel::dsl::exists;
-use diesel_async::RunQueryDsl;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::sync::Arc;
