@@ -38,7 +38,6 @@ pub(crate) const EXTREMELY_LOUD_INCORRECT_BUZZER: &str = "[\u{1d404}\u{1d417}\u{
 struct AppState(pub(crate) Arc<AppStateInner>);
 
 pub(crate) type MokaKV<K, V> = moka::future::Cache<K, V>;
-pub(crate) type PgConnectionFromPool = Object<AsyncDieselConnectionManager<AsyncPgConnection>>;
 
 struct AppStateInner {
     pub http: reqwest::Client,
