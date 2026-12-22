@@ -1,5 +1,7 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
+use crate::db::schema::client_whitelist;
+use crate::endpoints::authorize::CLIENTS;
 use crate::endpoints::authorize::found_redirect;
 use crate::model::AuthCode;
 use crate::model::SESSION_COOKIE_NAME;
@@ -14,6 +16,11 @@ use axum::extract::State;
 use axum::http::Response;
 use axum::http::StatusCode;
 use core::ops::Add as _;
+use diesel::BoolExpressionMethods as _;
+use diesel::ExpressionMethods as _;
+use diesel::QueryDsl as _;
+use diesel::dsl::exists;
+use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 use std::sync::Arc;
 use tower_cookies::Cookie;
@@ -107,6 +114,31 @@ pub(super) async fn get(
         .error_for_status()?
         .json::<GoogleUserInfoResponse>()
         .await?;
+
+    let mut db = state.db_pool.get().await.context("acquire db")?;
+
+    let client_def = &CLIENTS[&backing_state.client_id];
+    if client_def.whitelisted
+        && !diesel::select(exists(
+            client_whitelist::dsl::client_whitelist.filter(
+                client_whitelist::client_id
+                    .eq(&backing_state.client_id)
+                    .and(client_whitelist::email.eq(&userinfo.email)),
+            ),
+        ))
+        .get_result::<bool>(&mut db)
+        .await?
+    {
+        let redirect_url = Arc::make_mut(&mut backing_state.redirect_uri);
+        {
+            let mut query_pairs = redirect_url.query_pairs_mut();
+            query_pairs.append_pair("error", "not_whitelisted");
+            if let Some(passed_state) = backing_state.state {
+                query_pairs.append_pair("state", &passed_state);
+            }
+        }
+        return Ok(found_redirect(redirect_url.as_str()));
+    }
 
     let session_id = uuid::Uuid::new_v4();
     let session = Arc::new(Session {

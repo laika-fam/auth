@@ -1,5 +1,7 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
+use crate::PgConnectionFromPool;
+use crate::db::schema::client_whitelist;
 use crate::endpoints::callback::goog;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
@@ -13,41 +15,48 @@ use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
+use diesel::QueryDsl;
+use diesel::dsl::exists;
+use diesel_async::RunQueryDsl;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-struct ClientDef {
-    redirect_uris: &'static [&'static str],
+pub struct ClientDef {
+    pub redirect_uris: &'static [&'static str],
+    pub whitelisted: bool,
 }
 
-static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
+pub static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
     "https://open.spotify.com/track/1uB20TujpjHQZpFRxsbnI7" => ClientDef {
         redirect_uris: &[
             "https://paste.laggy.computer/api/auth/callback/laggy.computer",
             "http://localhost:4321/api/auth/callback/laggy.computer",
         ],
+        whitelisted: false,
     },
     "https://open.spotify.com/track/2xtP8RNbo2BEMzLX7tK7aq" => ClientDef {
         redirect_uris: &[
             "http://localhost:4126/auth/cb",
             "https://files.laggy.computer/auth/cb",
         ],
-    },
+        whitelisted: false,    },
     "https://open.spotify.com/track/1VLZs2A4GUrd8jCZJRiTzb" => ClientDef {
         redirect_uris: &[
             "http://localhost:8787/api/login/oauth/cb",
             "https://beetroot.farm/api/login/oauth/cb",
         ],
+        whitelisted: false,
     },
     "https://open.spotify.com/track/12Be8mPRqoT9lk44WQv6uB" => ClientDef {
         redirect_uris: &[
             "https://files2.laggy.computer/apps/user_oidc/code",
         ],
+        whitelisted: true,
     }
 };
 
-fn allowed(client_id: &str, redirect_url: &str) -> bool {
+fn client_redirect_ok(client_id: &str, redirect_url: &str) -> bool {
     CLIENTS
         .get(client_id)
         .is_some_and(|client| client.redirect_uris.contains(&redirect_url))
@@ -99,7 +108,7 @@ pub(crate) async fn get(
             .with_status_code(StatusCode::BAD_REQUEST);
     }
 
-    if !allowed(&query.client_id, query.redirect_uri.as_str()) {
+    if !client_redirect_ok(&query.client_id, query.redirect_uri.as_str()) {
         return Err(anyhow!("nuh uh")).with_status_code(StatusCode::BAD_REQUEST);
     }
 
