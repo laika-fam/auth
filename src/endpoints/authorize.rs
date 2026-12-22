@@ -71,6 +71,8 @@ pub(crate) struct AuthorizeQuery {
     response_type: Box<str>,
     client_id: Arc<str>,
     redirect_uri: Arc<url::Url>,
+    #[serde(default)]
+    nonce: Option<Arc<str>>,
     scope: Arc<str>,
     state: Option<Arc<str>>,
     code_challenge: Arc<str>,
@@ -134,6 +136,7 @@ pub(crate) async fn get(
                     }),
                     client_id: query.client_id.clone(),
                     redirect_uri: query.redirect_uri.clone(),
+                    nonce: query.nonce.clone(),
                     code_challenge: query.code_challenge.clone(),
                 }),
             )
@@ -173,6 +176,7 @@ pub(crate) async fn get(
             redirect_uri: query.redirect_uri,
             state: query.state,
             code_challenge: query.code_challenge,
+            nonce: query.nonce,
             scope: query.scope.clone(),
         };
         let id = uuid::Uuid::new_v4();

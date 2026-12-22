@@ -194,6 +194,7 @@ pub(super) async fn get(
                 session,
                 client_id: backing_state.client_id,
                 redirect_uri: backing_state.redirect_uri.clone(),
+                nonce: backing_state.nonce,
                 code_challenge: backing_state.code_challenge,
             }),
         )

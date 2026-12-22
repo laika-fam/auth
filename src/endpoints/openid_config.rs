@@ -24,7 +24,7 @@ pub(crate) async fn get(State(state): State<AppState>) -> axum::http::Response<a
         "id_token_signing_alg_values_supported": ["RS256"],
         "token_endpoint_auth_methods_supported": ["none", "client_secret_basic"],
         "code_challenge_methods_supported": ["S256"],
-        "claims_supported": ["sub", "iss", "aud", "exp", "iat", "name", "email"],
+        "claims_supported": ["sub", "iss", "aud", "exp", "iat", "name", "email", "nonce"],
     }))
     .into_response();
 

@@ -206,6 +206,7 @@ pub(crate) struct BackingOauthState {
     pub client_id: Arc<str>,
     pub redirect_uri: Arc<url::Url>,
     pub state: Option<Arc<str>>,
+    pub nonce: Option<Arc<str>>,
     pub code_challenge: Arc<str>,
     pub scope: Arc<str>,
 }
@@ -215,6 +216,7 @@ pub(crate) struct AuthCode {
     pub session: Arc<Session>,
     pub client_id: Arc<str>,
     pub redirect_uri: Arc<url::Url>,
+    pub nonce: Option<Arc<str>>,
     pub code_challenge: Arc<str>,
 }
 

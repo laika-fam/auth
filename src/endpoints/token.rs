@@ -60,6 +60,8 @@ struct AccessTokenClaims<'o> {
     // issuer
     iss: &'o str,
     groups: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nonce: Option<&'o str>,
     // issued at
     #[serde(with = "chrono::serde::ts_seconds")]
     iat: chrono::DateTime<Utc>,
@@ -139,6 +141,7 @@ pub(crate) async fn post(
                         }
                         groups
                     },
+                    nonce: auth_code.nonce.as_deref(),
                     iat: issued_at,
                     exp: access_token_expires_at,
                 },
@@ -297,6 +300,8 @@ pub(crate) async fn post(
                         }
                         groups
                     },
+                    // A refresh is not an Authentication Request, so there is no nonce to echo.
+                    nonce: None,
                     iat: issued_at,
                     exp: access_token_expires_at,
                 },
