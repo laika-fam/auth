@@ -3,13 +3,13 @@ name = "auth"
 description = "homegrown auth primitive"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100.1"
+rust-version = "1.101.0"
 publish = false
 
 [dependencies]
 anyhow = "^1.0.104"
 aws-config = "^1.13"
-aws-sdk-s3 = "^1.159"
+aws-sdk-s3 = "^1.167"
 axum = { version = "^0.8", features = ["json", "query"] }
 axum-extra = { version = "^0.12", features = ["typed-header"] }
 axum-macros = "^0.5"
@@ -28,10 +28,16 @@ serde = { version = "^1", features = ["derive", "rc"] }
 serde_json = "^1.0.156"
 sha2 = "^0.11"
 time = "^0.3"
-tokio = { version = "^1.54", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "^1.55", features = ["macros", "rt-multi-thread"] }
 tower-cookies = "^0.11"
-uuid = { version = "^1.29", features = ["serde", "v4"] }
+uuid = { version = "^1.30", features = ["serde", "v4"] }
 url = { version = "^2.5", features = ["serde"] }
+
+[profile.dev]
+trim-paths = "all"
+
+[profile.release]
+trim-paths = "all"
 
 [profile.release_extra]
 inherits = "release"
@@ -82,6 +88,7 @@ assert_is_empty = "warn"
 assigning_clones = "warn"
 bool_to_int_with_if = "warn"
 borrow_as_ptr = "deny"
+bufreader_stdin = "warn"
 cargo_common_metadata = "deny"
 case_sensitive_file_extension_comparisons = "deny"
 cast_lossless = "warn"
@@ -96,6 +103,8 @@ cloned_instead_of_copied = "warn"
 comparison_chain = "warn"
 copy_iterator = "warn"
 dbg_macro = "warn"
+deprecated_attributes_without_note = "warn"
+deprecated_attributes_without_since = "warn"
 deref_by_slicing = "warn"
 disallowed_script_idents = "warn"
 doc_broken_link = "deny"
@@ -122,6 +131,7 @@ format_collect = "warn"
 format_push_string = "warn"
 get_unwrap = "warn"
 if_then_some_else_none = "warn"
+ifs_as_logical_ops = "warn"
 ignore_without_reason = "warn"
 impl_trait_in_params = "deny"
 implicit_clone = "warn"
@@ -150,6 +160,7 @@ map_unwrap_or = "warn"
 match_same_arms = "warn"
 mismatching_type_param_order = "deny"
 missing_assert_message = "warn"
+must_use_without_reason = "warn"
 multiple_crate_versions = "warn"
 multiple_inherent_impl = "warn"
 needless_bitwise_bool = "warn"
@@ -191,12 +202,14 @@ semicolon_if_nothing_returned = "warn"
 single_char_pattern = "warn"
 single_match_else = "warn"
 stable_sort_primitive = "warn"
+# std_instead_of_alloc = "warn"
 std_instead_of_core = "warn"
 str_split_at_newline = "warn"
 str_to_string = "warn"
 transmute_ptr_to_ptr = "deny"
 trivially_copy_pass_by_ref = "warn"
 try_err = "warn"
+undocumented_may_panic_call = "warn"
 undocumented_unsafe_blocks = "deny"
 unicode_not_nfc = "warn"
 uninlined_format_args = "warn"
