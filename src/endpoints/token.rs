@@ -228,52 +228,37 @@ pub(crate) async fn post(
             let mut new_google_token_expiry = None::<chrono::DateTime<Utc>>;
 
             if let Some(ref google_refresh_token) = refresh_token_stored.google_refresh_token {
-                #[derive(Debug, Serialize)]
-                struct RefreshGrantBody<'o> {
-                    grant_type: &'static str,
-                    refresh_token: &'o str,
-                    client_id: &'o str,
-                    client_secret: &'o str,
-                }
-
                 #[derive(Debug, Deserialize)]
                 struct GoogleRefreshTokenGrantResponse {
-                    access_token: Option<Arc<str>>,
-                    expires_in: Option<u64>,
+                    access_token: Arc<str>,
+                    expires_in: u64,
                 }
 
                 let fetched_at = Utc::now();
 
-                if let Ok(Ok(goog_resp)) = state
+                let goog_resp = state
                     .http
                     .post("https://oauth2.googleapis.com/token")
-                    .json(&RefreshGrantBody {
-                        grant_type: "refresh_token",
-                        refresh_token: google_refresh_token,
-                        client_id: &state.google_client_id,
-                        client_secret: &state.google_client_secret,
-                    })
-                    .header(
-                        axum::http::header::CONTENT_TYPE,
-                        const { HeaderValue::from_static("application/x-www-form-urlencoded") },
-                    )
+                    .form(&[
+                        ("grant_type", "refresh_token"),
+                        ("refresh_token", google_refresh_token.as_str()),
+                        ("client_id", &state.google_client_id),
+                        ("client_secret", &state.google_client_secret),
+                    ])
                     .send()
-                    .await
-                    .map(reqwest::Response::error_for_status)
-                    && let Ok(goog_resp_parsed) =
-                        goog_resp.json::<GoogleRefreshTokenGrantResponse>().await
-                {
-                    new_google_access_token = goog_resp_parsed.access_token;
-                    new_google_token_expiry = Some(
-                        fetched_at.add(
-                            chrono::Duration::new(
-                                goog_resp_parsed.expires_in.unwrap_or(3600).cast_signed(),
-                                0,
-                            )
-                            .context("new duration from google-provided expires_in")?,
-                        ),
-                    );
-                }
+                    .await?
+                    .error_for_status()
+                    .with_status_code(StatusCode::INTERNAL_SERVER_ERROR)?
+                    .json::<GoogleRefreshTokenGrantResponse>()
+                    .await?;
+
+                new_google_access_token = Some(goog_resp.access_token);
+                new_google_token_expiry = Some(
+                    fetched_at.add(
+                        chrono::Duration::new(goog_resp.expires_in.cast_signed(), 0)
+                            .context("new duration from expires_in")?,
+                    ),
+                );
             }
 
             let new_access_token_id = uuid::Uuid::new_v4();
