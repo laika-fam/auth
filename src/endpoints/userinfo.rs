@@ -2,13 +2,22 @@ use crate::AppState;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::http::Response;
+use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use axum_extra::TypedHeader;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
 use chrono::Utc;
-use reqwest::StatusCode;
 use serde::Serialize;
+
+fn invalid_token() -> Response<axum::body::Body> {
+    let mut response = StatusCode::UNAUTHORIZED.into_response();
+    response.headers_mut().insert(
+        axum::http::header::WWW_AUTHENTICATE,
+        const { HeaderValue::from_static("Bearer error=\"invalid_token\"") },
+    );
+    response
+}
 
 #[axum_macros::debug_handler]
 pub(crate) async fn get(
@@ -17,35 +26,45 @@ pub(crate) async fn get(
 ) -> Response<axum::body::Body> {
     let bearer = bearer.token();
     if bearer.len() != 32 {
-        return StatusCode::FORBIDDEN.into_response();
+        return invalid_token();
     }
 
     let Ok(bearer_uuid) = bearer
         .parse::<uuid::fmt::Simple>()
         .map(uuid::fmt::Simple::into_uuid)
     else {
-        return StatusCode::FORBIDDEN.into_response();
+        return invalid_token();
     };
 
     let Some(access_token_stored) = state.access_tokens.get(&bearer_uuid).await else {
-        return StatusCode::FORBIDDEN.into_response();
+        return invalid_token();
     };
 
     if access_token_stored.exp < Utc::now() {
         // this is probably a very short span of time
         // but kill the key anyway
         state.access_tokens.invalidate(&bearer_uuid).await;
-        return StatusCode::FORBIDDEN.into_response();
+        return invalid_token();
     }
 
     #[derive(Debug, Serialize)]
     struct UserinfoResponse<'o> {
         sub: &'o str,
-        picture: Option<&'o str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        email: Option<&'o str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        email_verified: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         name: Option<&'o str>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        email: Option<&'o str>,
+        given_name: Option<&'o str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        family_name: Option<&'o str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        picture: Option<&'o str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        locale: Option<&'o str>,
+        groups: &'o [String],
     }
 
     let mut scope_profile = false;
@@ -59,17 +78,30 @@ pub(crate) async fn get(
         }
     }
 
-    let mut r = axum::Json(&UserinfoResponse {
+    let mut response = axum::Json(&UserinfoResponse {
         sub: &access_token_stored.user_id,
-        picture: access_token_stored.picture.as_deref(),
-        name: scope_profile.then_some(&*access_token_stored.name),
         email: scope_email.then_some(&*access_token_stored.email),
+        email_verified: scope_email.then_some(access_token_stored.email_verified),
+        name: scope_profile.then_some(&*access_token_stored.name),
+        given_name: scope_profile
+            .then_some(access_token_stored.given_name.as_deref())
+            .flatten(),
+        family_name: scope_profile
+            .then_some(access_token_stored.family_name.as_deref())
+            .flatten(),
+        picture: scope_profile
+            .then_some(access_token_stored.picture.as_deref())
+            .flatten(),
+        locale: scope_profile
+            .then_some(access_token_stored.locale.as_deref())
+            .flatten(),
+        groups: &access_token_stored.groups,
     })
     .into_response();
 
-    r.headers_mut().insert(
+    response.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
         const { HeaderValue::from_static("no-store") },
     );
-    r
+    response
 }

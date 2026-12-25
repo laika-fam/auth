@@ -1,12 +1,12 @@
 use crate::AppState;
 use crate::db::schema::refresh_token;
 use crate::endpoints::authorize::CLIENTS;
+use crate::endpoints::authorize::client_email_allowed;
+use crate::endpoints::callback::goog::fetch_userinfo;
+use crate::endpoints::oauth::token_error;
 use crate::model::AccessToken;
 use crate::model::RefreshTokenInsert;
 use crate::model::RefreshTokenSelect;
-use crate::model::WithStatusCode as _;
-use anyhow::Context as _;
-use anyhow::anyhow;
 use axum::Form;
 use axum::Json;
 use axum::extract::State;
@@ -48,32 +48,113 @@ pub(crate) enum TokenExchangeBody {
     },
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct AccessTokenClaims<'o> {
-    // subject
+fn get_client_groups(client_id: &str) -> Vec<String> {
+    CLIENTS
+        .get(client_id)
+        .and_then(|client| client.whitelist_group)
+        .map_or_default(|group| vec![group.to_owned()])
+}
+
+#[derive(Debug, Serialize)]
+struct IdTokenClaims<'o> {
     sub: &'o str,
     email: &'o str,
+    email_verified: bool,
     name: &'o str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    given_name: Option<&'o str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    family_name: Option<&'o str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     picture: Option<&'o str>,
-    // audience
+    #[serde(skip_serializing_if = "Option::is_none")]
+    locale: Option<&'o str>,
     aud: &'o str,
-    // issuer
     iss: &'o str,
-    groups: Vec<String>,
+    groups: &'o [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     nonce: Option<&'o str>,
-    // issued at
+    at_hash: &'o str,
     #[serde(with = "chrono::serde::ts_seconds")]
     iat: chrono::DateTime<Utc>,
     #[serde(with = "chrono::serde::ts_seconds")]
     exp: chrono::DateTime<Utc>,
 }
 
+struct IssuedIdentity<'o> {
+    user_id: &'o str,
+    email: &'o str,
+    email_verified: bool,
+    name: &'o str,
+    given_name: Option<&'o str>,
+    family_name: Option<&'o str>,
+    picture: Option<&'o str>,
+    locale: Option<&'o str>,
+    client_id: &'o str,
+    nonce: Option<&'o str>,
+}
+
+fn at_hash(access_token: &str) -> String {
+    let digest = sha2::Sha256::digest(access_token.as_bytes());
+    BASE64_ENGINE.encode(&digest[..16])
+}
+
+fn issue_id_token(
+    state: &AppState,
+    identity: &IssuedIdentity<'_>,
+    groups: &[String],
+    access_token: &str,
+    issued_at: chrono::DateTime<Utc>,
+    expires_at: chrono::DateTime<Utc>,
+) -> Result<String, Response<axum::body::Body>> {
+    let access_token_hash = at_hash(access_token);
+    jsonwebtoken::encode(
+        &{
+            let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+            header.kid = Some(state.keys.key_id.to_string());
+            header
+        },
+        &IdTokenClaims {
+            sub: identity.user_id,
+            email: identity.email,
+            email_verified: identity.email_verified,
+            name: identity.name,
+            given_name: identity.given_name,
+            family_name: identity.family_name,
+            picture: identity.picture,
+            locale: identity.locale,
+            aud: identity.client_id,
+            iss: &state.issuer,
+            groups,
+            nonce: identity.nonce,
+            at_hash: &access_token_hash,
+            iat: issued_at,
+            exp: expires_at,
+        },
+        &state.keys.private.key.to_encoding_key(),
+    )
+    .map_err(|_| {
+        token_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            "could not sign id token",
+        )
+    })
+}
+
 #[axum_macros::debug_handler]
 pub(crate) async fn post(
     State(state): State<AppState>,
-    Form(body): Form<TokenExchangeBody>,
-) -> crate::Result<Response<axum::body::Body>> {
+    body: Result<Form<TokenExchangeBody>, axum::extract::rejection::FormRejection>,
+) -> Response<axum::body::Body> {
+    let Ok(Form(body)) = body else {
+        return token_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "token request body is invalid",
+        );
+    };
+
     #[derive(Debug, Serialize)]
     struct CodeGrant<'o> {
         token_type: &'static str,
@@ -84,6 +165,7 @@ pub(crate) async fn post(
         refresh_token: Option<uuid::NonNilUuid>,
         id_token: &'o str,
         expires_in: u64,
+        scope: &'o str,
         google_access_token: Option<&'o str>,
         google_refresh_token: Option<&'o str>,
         #[serde(with = "chrono::serde::ts_milliseconds_option")]
@@ -97,56 +179,55 @@ pub(crate) async fn post(
             client_id,
             code_verifier,
         } => {
-            let auth_code = state
-                .auth_codes
-                .remove(&code)
-                .await
-                .context("bad auth code")
-                .with_status_code(StatusCode::BAD_REQUEST)?;
+            let Some(auth_code) = state.auth_codes.remove(&code).await else {
+                return token_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "authorization code is invalid or expired",
+                );
+            };
 
             if client_id.is_some_and(|i| *auth_code.client_id != *i)
                 || redirect_uri != *auth_code.redirect_uri
                 || *auth_code.code_challenge
                     != BASE64_ENGINE.encode(sha2::Sha256::digest(&*code_verifier))
             {
-                return Err(anyhow!("bad auth code")).with_status_code(StatusCode::BAD_REQUEST)?;
+                return token_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "authorization code could not be redeemed",
+                );
             }
 
-            // should always unwrap, but just in case
             let auth_code = Arc::unwrap_or_clone(auth_code);
-
+            let groups = get_client_groups(&auth_code.client_id);
             let access_token_id = uuid::Uuid::new_v4();
-
+            let access_token_str = crate::model::SimpleUuidBuf::from(access_token_id);
             let issued_at = Utc::now();
-
             let access_token_expires_at = issued_at.add(state.access_token_ttl);
-            let access_jwt = jsonwebtoken::encode(
-                &{
-                    let mut h = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
-                    h.kid = Some(state.keys.key_id.to_string());
-                    h
-                },
-                &AccessTokenClaims {
-                    sub: &auth_code.session.user_id,
+
+            let id_token = match issue_id_token(
+                &state,
+                &IssuedIdentity {
+                    user_id: &auth_code.session.user_id,
                     email: &auth_code.session.email,
+                    email_verified: auth_code.session.email_verified,
                     name: &auth_code.session.name,
+                    given_name: auth_code.session.given_name.as_deref(),
+                    family_name: auth_code.session.family_name.as_deref(),
                     picture: auth_code.session.picture.as_deref(),
-                    aud: &auth_code.client_id,
-                    iss: &state.issuer,
-                    groups: {
-                        let mut groups = vec![];
-                        if let Some(g) = &CLIENTS[&auth_code.client_id].whitelist_group {
-                            groups.push((*g).to_owned());
-                        }
-                        groups
-                    },
+                    locale: auth_code.session.locale.as_deref(),
+                    client_id: &auth_code.client_id,
                     nonce: auth_code.nonce.as_deref(),
-                    iat: issued_at,
-                    exp: access_token_expires_at,
                 },
-                &state.keys.private.key.to_encoding_key(),
-            )
-            .context("issue and sign access token")?;
+                &groups,
+                access_token_str.as_ref(),
+                issued_at,
+                access_token_expires_at,
+            ) {
+                Ok(id_token) => id_token,
+                Err(response) => return response,
+            };
 
             state
                 .access_tokens
@@ -155,17 +236,28 @@ pub(crate) async fn post(
                     Arc::new(AccessToken {
                         user_id: auth_code.session.user_id.clone(),
                         email: auth_code.session.email.clone(),
+                        email_verified: auth_code.session.email_verified,
                         name: auth_code.session.name.clone(),
+                        given_name: auth_code.session.given_name.clone(),
+                        family_name: auth_code.session.family_name.clone(),
                         picture: auth_code.session.picture.clone(),
+                        locale: auth_code.session.locale.clone(),
+                        groups: groups.clone(),
                         scope: auth_code.session.scope.clone(),
                         exp: access_token_expires_at,
                     }),
                 )
                 .await;
 
-            let refresh_token_id: uuid::Uuid = {
-                let mut db = state.db_pool.get().await.context("acquire db")?;
-                diesel::insert_into(refresh_token::table)
+            let refresh_token_id = {
+                let Ok(mut db) = state.db_pool.get().await else {
+                    return token_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        "could not acquire database connection",
+                    );
+                };
+                match diesel::insert_into(refresh_token::table)
                     .values(RefreshTokenInsert {
                         user_id: &auth_code.session.user_id,
                         email: &auth_code.session.email,
@@ -179,52 +271,80 @@ pub(crate) async fn post(
                     .returning(refresh_token::id)
                     .get_result(&mut db)
                     .await
-                    .context("store refresh token")?
+                {
+                    Ok(id) => id,
+                    Err(_) => {
+                        return token_error(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "server_error",
+                            "could not store refresh token",
+                        );
+                    }
+                }
             };
 
-            let mut r = Json(CodeGrant {
+            let mut response = Json(CodeGrant {
                 token_type: "Bearer",
                 access_token: access_token_id,
-                // guaranteed nonzero
                 refresh_token: uuid::NonNilUuid::new(refresh_token_id),
-                id_token: &access_jwt,
+                id_token: &id_token,
                 expires_in: state.access_token_ttl.as_secs(),
+                scope: &auth_code.session.scope,
                 google_access_token: auth_code.session.google_access_token.as_deref(),
                 google_refresh_token: auth_code.session.google_refresh_token.as_deref(),
                 google_token_expiry: auth_code.session.google_token_expiry,
             })
             .into_response();
 
-            r.headers_mut().insert(
+            response.headers_mut().insert(
                 axum::http::header::CACHE_CONTROL,
                 const { HeaderValue::from_static("no-store") },
             );
-            Ok(r)
+            response
         }
         TokenExchangeBody::RefreshToken {
             refresh_token,
             client_id,
         } => {
-            let refresh_token_stored = {
-                let mut db = state.db_pool.get().await.context("acquire db")?;
-                refresh_token::table
-                    .select(RefreshTokenSelect::as_select())
-                    .filter(
-                        refresh_token::id
-                            .eq(refresh_token)
-                            .and(refresh_token::expires.ge(diesel::dsl::now)),
-                    )
-                    .first::<RefreshTokenSelect>(&mut db)
-                    .await
-                    .context("refresh token details")?
+            let Ok(mut db) = state.db_pool.get().await else {
+                return token_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "server_error",
+                    "could not acquire database connection",
+                );
+            };
+
+            let Ok(mut refresh_token_stored) = refresh_token::table
+                .select(RefreshTokenSelect::as_select())
+                .filter(
+                    refresh_token::id
+                        .eq(refresh_token)
+                        .and(refresh_token::expires.ge(diesel::dsl::now)),
+                )
+                .first::<RefreshTokenSelect>(&mut db)
+                .await
+            else {
+                return token_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "refresh token is invalid or expired",
+                );
             };
 
             if client_id.is_some_and(|c| refresh_token_stored.client_id != *c) {
-                return Err(anyhow!("no")).with_status_code(StatusCode::BAD_REQUEST);
+                return token_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_grant",
+                    "refresh token was not issued to this client",
+                );
             }
 
             let mut new_google_access_token = None::<Arc<str>>;
             let mut new_google_token_expiry = None::<chrono::DateTime<Utc>>;
+            let mut email_verified = false;
+            let mut given_name = None::<String>;
+            let mut family_name = None::<String>;
+            let mut locale = None::<String>;
 
             if let Some(ref google_refresh_token) = refresh_token_stored.google_refresh_token {
                 #[derive(Debug, Deserialize)]
@@ -235,63 +355,122 @@ pub(crate) async fn post(
 
                 let fetched_at = Utc::now();
 
-                let goog_resp = state
+                let goog_resp = match state
                     .http
                     .post("https://oauth2.googleapis.com/token")
                     .form(&[
                         ("grant_type", "refresh_token"),
                         ("refresh_token", google_refresh_token.as_str()),
-                        ("client_id", &state.google_client_id),
-                        ("client_secret", &state.google_client_secret),
+                        ("client_id", state.google_client_id.as_ref()),
+                        ("client_secret", state.google_client_secret.as_ref()),
                     ])
                     .send()
-                    .await?
-                    .error_for_status()
-                    .with_status_code(StatusCode::INTERNAL_SERVER_ERROR)?
-                    .json::<GoogleRefreshTokenGrantResponse>()
-                    .await?;
+                    .await
+                {
+                    Ok(response) => match response.error_for_status() {
+                        Ok(response) => response
+                            .json::<GoogleRefreshTokenGrantResponse>()
+                            .await
+                            .ok(),
+                        Err(_) => None,
+                    },
+                    Err(_) => None,
+                };
+
+                let Some(goog_resp) = goog_resp else {
+                    return token_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_grant",
+                        "goog refresh token could not be renewed",
+                    );
+                };
+
+                match fetch_userinfo(&state.http, &goog_resp.access_token).await {
+                    Ok(userinfo) => {
+                        refresh_token_stored.email = userinfo.email.to_string();
+                        refresh_token_stored.name = userinfo.name.to_string();
+                        refresh_token_stored.picture = userinfo.picture.map(|pic| pic.to_string());
+                        email_verified = userinfo.verified_email;
+                        given_name = userinfo.given_name.map(|g_name| g_name.to_string());
+                        family_name = userinfo.family_name.map(|f_name| f_name.to_string());
+                        locale = userinfo.locale.map(|loc| loc.to_string());
+                    }
+                    Err(_) => {
+                        return token_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_grant",
+                            "goog userinfo lookup failed",
+                        );
+                    }
+                }
 
                 new_google_access_token = Some(goog_resp.access_token);
-                new_google_token_expiry = Some(
-                    fetched_at.add(
-                        chrono::Duration::new(goog_resp.expires_in.cast_signed(), 0)
-                            .context("new duration from expires_in")?,
-                    ),
-                );
+                new_google_token_expiry =
+                    chrono::Duration::new(goog_resp.expires_in.cast_signed(), 0)
+                        .map(|duration| fetched_at.add(duration));
+                if new_google_token_expiry.is_none() {
+                    return token_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        "goog expires_in overflow",
+                    );
+                }
             }
 
-            let new_access_token_id = uuid::Uuid::new_v4();
-            let issued_at = Utc::now();
+            match client_email_allowed(
+                &mut db,
+                &refresh_token_stored.client_id,
+                &refresh_token_stored.email,
+            )
+            .await
+            {
+                Ok(true) => {}
+                Ok(false) => {
+                    let _ = diesel::delete(
+                        refresh_token::table.filter(refresh_token::id.eq(refresh_token)),
+                    )
+                    .execute(&mut db)
+                    .await;
+                    return token_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_grant",
+                        "you aren't allowed here",
+                    );
+                }
+                Err(_) => {
+                    return token_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "");
+                }
+            }
 
+            let groups = get_client_groups(&refresh_token_stored.client_id);
+            let new_access_token_id = uuid::Uuid::new_v4();
+            let access_token_str = crate::model::SimpleUuidBuf::from(new_access_token_id);
+            let issued_at = Utc::now();
             let access_token_expires_at = issued_at.add(state.access_token_ttl);
-            let access_jwt = jsonwebtoken::encode(
-                &{
-                    let mut h = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
-                    h.kid = Some(state.keys.key_id.to_string());
-                    h
-                },
-                &AccessTokenClaims {
-                    sub: &refresh_token_stored.user_id,
+
+            let id_token = match issue_id_token(
+                &state,
+                &IssuedIdentity {
+                    user_id: &refresh_token_stored.user_id,
                     email: &refresh_token_stored.email,
+                    email_verified,
                     name: &refresh_token_stored.name,
+                    given_name: given_name.as_deref(),
+                    family_name: family_name.as_deref(),
                     picture: refresh_token_stored.picture.as_deref(),
-                    aud: &refresh_token_stored.client_id,
-                    iss: &state.issuer,
-                    groups: {
-                        let mut groups = vec![];
-                        if let Some(g) = &CLIENTS[&refresh_token_stored.client_id].whitelist_group {
-                            groups.push((*g).to_owned());
-                        }
-                        groups
-                    },
+                    locale: locale.as_deref(),
+                    client_id: &refresh_token_stored.client_id,
                     // A refresh is not an Authentication Request, so there is no nonce to echo.
                     nonce: None,
-                    iat: issued_at,
-                    exp: access_token_expires_at,
                 },
-                &state.keys.private.key.to_encoding_key(),
-            )
-            .context("issue and sign access token")?;
+                &groups,
+                access_token_str.as_ref(),
+                issued_at,
+                access_token_expires_at,
+            ) {
+                Ok(id_token) => id_token,
+                Err(response) => return response,
+            };
 
             state
                 .access_tokens
@@ -300,31 +479,37 @@ pub(crate) async fn post(
                     Arc::new(AccessToken {
                         user_id: Arc::from(refresh_token_stored.user_id),
                         email: Arc::from(refresh_token_stored.email),
+                        email_verified,
                         name: Arc::from(refresh_token_stored.name),
+                        given_name: given_name.map(Arc::from),
+                        family_name: family_name.map(Arc::from),
                         picture: refresh_token_stored.picture.map(Arc::from),
-                        scope: Arc::from(refresh_token_stored.scope),
+                        locale: locale.map(Arc::from),
+                        groups,
+                        scope: Arc::from(refresh_token_stored.scope.clone()),
                         exp: access_token_expires_at,
                     }),
                 )
                 .await;
 
-            let mut r = Json(CodeGrant {
+            let mut response = Json(CodeGrant {
                 token_type: "Bearer",
                 access_token: new_access_token_id,
                 refresh_token: None,
-                id_token: &access_jwt,
+                id_token: &id_token,
                 expires_in: state.access_token_ttl.as_secs(),
+                scope: &refresh_token_stored.scope,
                 google_access_token: new_google_access_token.as_deref(),
                 google_refresh_token: refresh_token_stored.google_refresh_token.as_deref(),
                 google_token_expiry: new_google_token_expiry,
             })
             .into_response();
 
-            r.headers_mut().insert(
+            response.headers_mut().insert(
                 axum::http::header::CACHE_CONTROL,
                 const { HeaderValue::from_static("no-store") },
             );
-            Ok(r)
+            response
         }
     }
 }

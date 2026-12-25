@@ -1,18 +1,25 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
+use crate::db::schema::group_whitelist;
 use crate::endpoints::callback::goog;
+use crate::endpoints::oauth::redirect_error;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
 use crate::model::SESSION_COOKIE_NAME;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
-use crate::model::WithStatusCode as _;
 use anyhow::Context as _;
-use anyhow::anyhow;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::IntoResponse as _;
 use axum::response::Response;
+use diesel::BoolExpressionMethods as _;
+use diesel::ExpressionMethods as _;
+use diesel::QueryDsl as _;
+use diesel::dsl::exists;
+use diesel_async::AsyncPgConnection;
+use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -60,6 +67,30 @@ fn client_redirect_ok(client_id: &str, redirect_url: &str) -> bool {
         .is_some_and(|client| client.redirect_uris.contains(&redirect_url))
 }
 
+pub(crate) async fn client_email_allowed(
+    db: &mut AsyncPgConnection,
+    client_id: &str,
+    email: &str,
+) -> anyhow::Result<bool> {
+    let Some(client) = CLIENTS.get(client_id) else {
+        return Ok(false);
+    };
+    let Some(group) = client.whitelist_group else {
+        return Ok(true);
+    };
+
+    diesel::select(exists(
+        group_whitelist::dsl::group_whitelist.filter(
+            group_whitelist::group_
+                .eq(group)
+                .and(group_whitelist::email.eq(email)),
+        ),
+    ))
+    .get_result::<bool>(db)
+    .await
+    .context("check group whitelist")
+}
+
 #[derive(Debug, Deserialize, Copy, Clone, Hash, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum PromptType {
@@ -103,13 +134,26 @@ pub(crate) async fn get(
     cookies: tower_cookies::Cookies,
     Query(mut query): Query<AuthorizeQuery>,
 ) -> crate::Result<Response<axum::body::Body>> {
-    if !(&*query.response_type == "code" && &*query.code_challenge_method == "S256") {
-        return Err(anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER))
-            .with_status_code(StatusCode::BAD_REQUEST);
+    if !client_redirect_ok(&query.client_id, query.redirect_uri.as_str()) {
+        return Ok((StatusCode::BAD_REQUEST, EXTREMELY_LOUD_INCORRECT_BUZZER).into_response());
     }
 
-    if !client_redirect_ok(&query.client_id, query.redirect_uri.as_str()) {
-        return Err(anyhow!("nuh uh")).with_status_code(StatusCode::BAD_REQUEST);
+    if &*query.response_type != "code" {
+        return Ok(redirect_error(
+            &query.redirect_uri,
+            "unsupported_response_type",
+            Some(EXTREMELY_LOUD_INCORRECT_BUZZER),
+            query.state.as_deref(),
+        ));
+    }
+
+    if &*query.code_challenge_method != "S256" {
+        return Ok(redirect_error(
+            &query.redirect_uri,
+            "invalid_request",
+            Some(EXTREMELY_LOUD_INCORRECT_BUZZER),
+            query.state.as_deref(),
+        ));
     }
 
     let sess_id = cookies
@@ -169,7 +213,7 @@ pub(crate) async fn get(
     }
 
     let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
-        .context("parse base google oauth url")?;
+        .context("parse base goog oauth url")?;
 
     let state_id = {
         let backing_state = BackingOauthState {
