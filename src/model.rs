@@ -131,6 +131,7 @@ impl ToFromAws for Jwks {
 
 impl Jwks {
     #[expect(clippy::unused_async, reason = "may be async on wasm")]
+    #[expect(clippy::unused_async_trait_impl, reason = "may be async on wasm")]
     pub(crate) async fn new() -> Self {
         let mut rng = rand::rngs::ChaCha20Rng::from_rng(&mut rand::rng());
         // safety: 4096 > 1024 minimum bits

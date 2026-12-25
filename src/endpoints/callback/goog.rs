@@ -43,12 +43,11 @@ pub(super) async fn get(
     Query(query): Query<GoogQuery>,
     OriginalUri(uri): OriginalUri,
 ) -> crate::Result<Response<axum::body::Body>> {
-    let GoogQuery::Ok {
-        code: query_code,
-        state: query_state,
-    } = query
-    else {
-        return Err(anyhow!("google oauth died").into());
+    let (query_code, query_state) = match query {
+        GoogQuery::Ok { code, state } => (code, state),
+        GoogQuery::Error { error } => {
+            return Err(anyhow!("google oauth died: {error}").into());
+        }
     };
 
     // https://github.com/laggycomputer/pushflow

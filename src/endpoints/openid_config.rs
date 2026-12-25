@@ -1,3 +1,8 @@
+#![expect(
+    clippy::unused_async,
+    reason = "axum handlers must be async so they implement Handler"
+)]
+
 use crate::AppState;
 use axum::extract::State;
 use axum::http::HeaderValue;
