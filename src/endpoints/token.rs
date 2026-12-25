@@ -99,7 +99,7 @@ pub(crate) async fn post(
         } => {
             let auth_code = state
                 .auth_codes
-                .get(&code)
+                .remove(&code)
                 .await
                 .context("bad auth code")
                 .with_status_code(StatusCode::BAD_REQUEST)?;
@@ -111,7 +111,6 @@ pub(crate) async fn post(
             {
                 return Err(anyhow!("bad auth code")).with_status_code(StatusCode::BAD_REQUEST)?;
             }
-            state.auth_codes.invalidate(&code).await;
 
             // should always unwrap, but just in case
             let auth_code = Arc::unwrap_or_clone(auth_code);
