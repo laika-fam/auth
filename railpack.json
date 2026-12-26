@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "packages": {
+    "node": "26.15.1",
+    "pnpm": "12.15.0"
+  },
+  "steps": {
+    "frontend": {
+      "inputs": [
+        { "step": "packages:mise" },
+        { "local": true, "include": ["front"] }
+      ],
+      "commands": [
+        "LEFTHOOK=0 pnpm --dir front install --frozen-lockfile",
+        "pnpm --dir front build"
+      ],
+      "deployOutputs": ["front-build"]
+    }
+  }
+}
