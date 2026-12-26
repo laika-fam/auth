@@ -1,3 +1,8 @@
+#![expect(
+    clippy::unused_async,
+    reason = "axum handlers must be async so they implement Handler"
+)]
+
 use crate::AppState;
 use axum::extract::State;
 use axum::http::HeaderValue;
@@ -24,7 +29,23 @@ pub(crate) async fn get(State(state): State<AppState>) -> axum::http::Response<a
         "id_token_signing_alg_values_supported": ["RS256"],
         "token_endpoint_auth_methods_supported": ["none", "client_secret_basic"],
         "code_challenge_methods_supported": ["S256"],
-        "claims_supported": ["sub", "iss", "aud", "exp", "iat", "name", "email", "nonce"],
+        "claims_supported": [
+            "sub",
+            "iss",
+            "aud",
+            "exp",
+            "iat",
+            "nonce",
+            "at_hash",
+            "name",
+            "given_name",
+            "family_name",
+            "picture",
+            "locale",
+            "email",
+            "email_verified",
+            "groups",
+        ],
     }))
     .into_response();
 

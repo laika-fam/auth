@@ -131,6 +131,7 @@ impl ToFromAws for Jwks {
 
 impl Jwks {
     #[expect(clippy::unused_async, reason = "may be async on wasm")]
+    #[expect(clippy::unused_async_trait_impl, reason = "may be async on wasm")]
     pub(crate) async fn new() -> Self {
         let mut rng = rand::rngs::ChaCha20Rng::from_rng(&mut rand::rng());
         // safety: 4096 > 1024 minimum bits
@@ -226,8 +227,12 @@ pub(crate) const SESSION_COOKIE_NAME: &str = "sess";
 pub(crate) struct Session {
     pub user_id: Arc<str>,
     pub email: Arc<str>,
+    pub email_verified: bool,
     pub name: Arc<str>,
+    pub given_name: Option<Arc<str>>,
+    pub family_name: Option<Arc<str>>,
     pub picture: Option<Arc<str>>,
+    pub locale: Option<Arc<str>>,
     pub scope: Arc<str>,
     pub google_access_token: Option<Arc<str>>,
     pub google_refresh_token: Option<Arc<str>>,
@@ -258,8 +263,13 @@ impl AsRef<str> for SimpleUuidBuf {
 pub(crate) struct AccessToken {
     pub user_id: Arc<str>,
     pub email: Arc<str>,
+    pub email_verified: bool,
     pub name: Arc<str>,
+    pub given_name: Option<Arc<str>>,
+    pub family_name: Option<Arc<str>>,
     pub picture: Option<Arc<str>>,
+    pub locale: Option<Arc<str>>,
+    pub groups: &'static [&'static str],
     pub scope: Arc<str>,
     pub exp: chrono::DateTime<Utc>,
 }

@@ -1,26 +1,20 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::db::schema::group_whitelist;
-use crate::endpoints::authorize::CLIENTS;
+use crate::endpoints::authorize::client_email_allowed;
 use crate::endpoints::authorize::found_redirect;
+use crate::endpoints::redirect_error;
 use crate::model::AuthCode;
 use crate::model::SESSION_COOKIE_NAME;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
 use crate::model::WithStatusCode as _;
 use anyhow::Context as _;
-use anyhow::anyhow;
 use axum::extract::OriginalUri;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::http::Response;
 use axum::http::StatusCode;
 use core::ops::Add as _;
-use diesel::BoolExpressionMethods as _;
-use diesel::ExpressionMethods as _;
-use diesel::QueryDsl as _;
-use diesel::dsl::exists;
-use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 use std::sync::Arc;
 use tower_cookies::Cookie;
@@ -30,10 +24,50 @@ pub(crate) fn redirect_url(state: &AppState) -> String {
 }
 
 #[derive(Debug, Deserialize)]
+pub(crate) struct GoogleUserInfo {
+    pub id: Arc<str>,
+    pub email: Arc<str>,
+    #[serde(default)]
+    pub verified_email: bool,
+    pub name: Arc<str>,
+    pub given_name: Option<Arc<str>>,
+    pub family_name: Option<Arc<str>>,
+    pub picture: Option<Arc<str>>,
+    pub locale: Option<Arc<str>>,
+}
+
+impl GoogleUserInfo {
+    pub(crate) fn user_id(&self) -> Arc<str> {
+        Arc::from(format!("google_{}", self.id).into_boxed_str())
+    }
+}
+
+pub(crate) async fn fetch_userinfo(
+    http: &reqwest::Client,
+    access_token: &str,
+) -> anyhow::Result<GoogleUserInfo> {
+    http.get("https://www.googleapis.com/oauth2/v2/userinfo")
+        .bearer_auth(access_token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<GoogleUserInfo>()
+        .await
+        .context("parse goog userinfo")
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum GoogQuery {
-    Error { error: Box<str> },
-    Ok { code: Box<str>, state: uuid::Uuid },
+    Error {
+        error: Box<str>,
+        error_description: Option<Box<str>>,
+        state: Option<uuid::Uuid>,
+    },
+    Ok {
+        code: Box<str>,
+        state: uuid::Uuid,
+    },
 }
 
 #[axum_macros::debug_handler]
@@ -43,12 +77,28 @@ pub(super) async fn get(
     Query(query): Query<GoogQuery>,
     OriginalUri(uri): OriginalUri,
 ) -> crate::Result<Response<axum::body::Body>> {
-    let GoogQuery::Ok {
-        code: query_code,
-        state: query_state,
-    } = query
-    else {
-        return Err(anyhow!("google oauth died").into());
+    let (query_code, query_state) = match query {
+        GoogQuery::Ok { code, state } => (code, state),
+        GoogQuery::Error {
+            error,
+            error_description,
+            state: query_state,
+        } => {
+            if let Some(query_state) = query_state
+                && let Some(backing_state) = state.backing_oauth_states.remove(&query_state).await
+            {
+                return Ok(redirect_error(
+                    &backing_state.redirect_uri,
+                    &error,
+                    error_description.as_deref(),
+                    backing_state.state.as_deref(),
+                ));
+            }
+            return Ok(redirect_error_response(
+                StatusCode::BAD_REQUEST,
+                &format!("google oauth died: {error}"),
+            ));
+        }
     };
 
     // https://github.com/laggycomputer/pushflow
@@ -68,7 +118,7 @@ pub(super) async fn get(
     let got_tokens_at = chrono::Utc::now();
 
     // https://developers.google.com/identity/openid-connect/openid-connect#exchangecode
-    let tokens = state
+    let tokens = match state
         .http
         .post("https://oauth2.googleapis.com/token")
         .form(&[
@@ -80,72 +130,66 @@ pub(super) async fn get(
             ("grant_type", "authorization_code"),
         ])
         .send()
-        .await?
-        .error_for_status()
-        .with_status_code(StatusCode::INTERNAL_SERVER_ERROR)?
-        .json::<GoogleExchangeResponse>()
-        .await?;
+        .await
+    {
+        Ok(response) if let Ok(_) = response.error_for_status_ref() => {
+            response.json::<GoogleExchangeResponse>().await.ok()
+        }
+        _ => None,
+    };
 
     // don't reorder this earlier; make sure google agrees this is valid
     // before we destroy our own data
-    let mut backing_state = state
+    let Some(tokens) = tokens else {
+        if let Some(backing_state) = state.backing_oauth_states.get(&query_state).await {
+            return Ok(redirect_error(
+                &backing_state.redirect_uri,
+                "server_error",
+                Some("goog token exchange failed"),
+                backing_state.state.as_deref(),
+            ));
+        }
+        return Err(anyhow::anyhow!("goog token exchange failed").into());
+    };
+
+    let backing_state = state
         .backing_oauth_states
         .remove(&query_state)
         .await
         .context(EXTREMELY_LOUD_INCORRECT_BUZZER)
         .with_status_code(StatusCode::BAD_REQUEST)?;
 
-    // https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
-    #[derive(Debug, Deserialize)]
-    struct GoogleUserInfoResponse {
-        id: Arc<str>,
-        email: Arc<str>,
-        name: Arc<str>,
-        picture: Option<Arc<str>>,
-    }
-
     // surely the token has not expired already?
-    let userinfo = state
-        .http
-        .get("https://www.googleapis.com/oauth2/v2/userinfo")
-        .bearer_auth(&tokens.access_token)
-        .send()
-        .await?
-        .error_for_status()?
-        .json::<GoogleUserInfoResponse>()
-        .await?;
+    let Ok(userinfo) = fetch_userinfo(&state.http, &tokens.access_token).await else {
+        return Ok(redirect_error(
+            &backing_state.redirect_uri,
+            "server_error",
+            Some("goog userinfo lookup failed"),
+            backing_state.state.as_deref(),
+        ));
+    };
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
-    let client_def = &CLIENTS[&backing_state.client_id];
-    if let Some(group) = client_def.whitelist_group
-        && !diesel::select(exists(
-            group_whitelist::dsl::group_whitelist.filter(
-                group_whitelist::group_
-                    .eq(&group)
-                    .and(group_whitelist::email.eq(&userinfo.email)),
-            ),
-        ))
-        .get_result::<bool>(&mut db)
-        .await?
-    {
-        let redirect_url = Arc::make_mut(&mut backing_state.redirect_uri);
-        {
-            let mut query_pairs = redirect_url.query_pairs_mut();
-            query_pairs.append_pair("error", "access_denied");
-            if let Some(passed_state) = backing_state.state {
-                query_pairs.append_pair("state", &passed_state);
-            }
-        }
-        return Ok(found_redirect(redirect_url.as_str()));
+    if !client_email_allowed(&mut db, &backing_state.client_id, &userinfo.email).await? {
+        return Ok(redirect_error(
+            &backing_state.redirect_uri,
+            "access_denied",
+            Some("you aren't allowed here"),
+            backing_state.state.as_deref(),
+        ));
     }
 
     let session_id = uuid::Uuid::new_v4();
     let session = Arc::new(Session {
-        user_id: Arc::from(format!("google_{}", userinfo.id).into_boxed_str()),
+        user_id: userinfo.user_id(),
         email: userinfo.email,
+        email_verified: userinfo.verified_email,
         name: userinfo.name,
+        given_name: userinfo.given_name,
+        family_name: userinfo.family_name,
         picture: userinfo.picture,
+        locale: userinfo.locale,
         scope: backing_state.scope,
         google_access_token: Some(tokens.access_token),
         google_refresh_token: Some(tokens.refresh_token),
@@ -200,7 +244,7 @@ pub(super) async fn get(
         )
         .await;
 
-    let redirect_url = Arc::make_mut(&mut backing_state.redirect_uri);
+    let mut redirect_url = (*backing_state.redirect_uri).clone();
     {
         let mut query_pairs = redirect_url.query_pairs_mut();
         query_pairs.append_pair("code", SimpleUuidBuf::from(auth_code_id).as_ref());
@@ -209,4 +253,9 @@ pub(super) async fn get(
         }
     }
     Ok(found_redirect(redirect_url.as_str()))
+}
+
+fn redirect_error_response(status: StatusCode, message: &str) -> Response<axum::body::Body> {
+    use axum::response::IntoResponse as _;
+    (status, message.to_owned()).into_response()
 }
