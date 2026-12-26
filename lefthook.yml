@@ -3,9 +3,9 @@ pre-commit:
   commands:
     oxfmt:
       glob: "*.{ts,tsx,js,jsx,cjs,astro,json,jsonc}"
-      run: pnpm --prefix front/ fmt
+      run: pnpm --dir front/ fmt
       stage_fixed: true
     oxlint:
       glob: "*.{ts,tsx,js,jsx,cjs,astro}"
-      run: pnpm --prefix front/ lint:fix
+      run: pnpm --dir front/ lint:fix
       stage_fixed: true
