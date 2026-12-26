@@ -64,7 +64,7 @@ pub(crate) async fn get(
         picture: Option<&'o str>,
         #[serde(skip_serializing_if = "Option::is_none")]
         locale: Option<&'o str>,
-        groups: &'o [String],
+        groups: &'o [&'static str],
     }
 
     let mut scope_profile = false;
@@ -95,7 +95,7 @@ pub(crate) async fn get(
         locale: scope_profile
             .then_some(access_token_stored.locale.as_deref())
             .flatten(),
-        groups: &access_token_stored.groups,
+        groups: access_token_stored.groups,
     })
     .into_response();
 

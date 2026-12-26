@@ -48,11 +48,8 @@ pub(crate) enum TokenExchangeBody {
     },
 }
 
-fn get_client_groups(client_id: &str) -> Vec<String> {
-    CLIENTS
-        .get(client_id)
-        .and_then(|client| client.whitelist_group)
-        .map_or_default(|group| vec![group.to_owned()])
+fn get_client_groups(client_id: &str) -> &'static [&'static str] {
+    CLIENTS.get(client_id).map_or(&[], |client| client.groups)
 }
 
 #[derive(Debug, Serialize)]
@@ -71,7 +68,7 @@ struct IdTokenClaims<'o> {
     locale: Option<&'o str>,
     aud: &'o str,
     iss: &'o str,
-    groups: &'o [String],
+    groups: &'o [&'static str],
     #[serde(skip_serializing_if = "Option::is_none")]
     nonce: Option<&'o str>,
     at_hash: &'o str,
@@ -102,7 +99,7 @@ fn at_hash(access_token: &str) -> String {
 fn issue_id_token(
     state: &AppState,
     identity: &IssuedIdentity<'_>,
-    groups: &[String],
+    groups: &[&'static str],
     access_token: &str,
     issued_at: chrono::DateTime<Utc>,
     expires_at: chrono::DateTime<Utc>,
@@ -220,7 +217,7 @@ pub(crate) async fn post(
                     client_id: &auth_code.client_id,
                     nonce: auth_code.nonce.as_deref(),
                 },
-                &groups,
+                groups,
                 access_token_str.as_ref(),
                 issued_at,
                 access_token_expires_at,
@@ -242,7 +239,7 @@ pub(crate) async fn post(
                         family_name: auth_code.session.family_name.clone(),
                         picture: auth_code.session.picture.clone(),
                         locale: auth_code.session.locale.clone(),
-                        groups: groups.clone(),
+                        groups,
                         scope: auth_code.session.scope.clone(),
                         exp: access_token_expires_at,
                     }),
@@ -463,7 +460,7 @@ pub(crate) async fn post(
                     // A refresh is not an Authentication Request, so there is no nonce to echo.
                     nonce: None,
                 },
-                &groups,
+                groups,
                 access_token_str.as_ref(),
                 issued_at,
                 access_token_expires_at,

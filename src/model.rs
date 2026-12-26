@@ -269,7 +269,7 @@ pub(crate) struct AccessToken {
     pub family_name: Option<Arc<str>>,
     pub picture: Option<Arc<str>>,
     pub locale: Option<Arc<str>>,
-    pub groups: Vec<String>,
+    pub groups: &'static [&'static str],
     pub scope: Arc<str>,
     pub exp: chrono::DateTime<Utc>,
 }

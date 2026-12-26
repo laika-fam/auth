@@ -17,7 +17,6 @@ use axum::response::Response;
 use diesel::BoolExpressionMethods as _;
 use diesel::ExpressionMethods as _;
 use diesel::QueryDsl as _;
-use diesel::dsl::exists;
 use diesel_async::AsyncPgConnection;
 use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
@@ -26,7 +25,45 @@ use std::sync::Arc;
 
 pub struct ClientDef {
     pub redirect_uris: &'static [&'static str],
-    pub whitelist_group: Option<&'static str>,
+    pub groups: &'static [&'static str],
+}
+
+// can this be stable someday
+const fn str_eq(left: &str, right: &str) -> bool {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    if left.len() != right.len() {
+        return false;
+    }
+
+    let mut i = 0;
+    while i < left.len() {
+        if left[i] != right[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+const fn groups_are_distinct(groups: &[&str]) -> bool {
+    let mut i = 0;
+    while i < groups.len() {
+        let mut j = i + 1;
+        while j < groups.len() {
+            if str_eq(groups[i], groups[j]) {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+const fn distinct_groups(groups: &'static [&'static str]) -> &'static [&'static str] {
+    assert!(groups_are_distinct(groups), "groups must be distinct");
+    groups
 }
 
 // clients are mutually independent, for now
@@ -36,7 +73,7 @@ pub static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
             "https://paste.laggy.computer/api/auth/callback/laggy.computer",
             "http://localhost:4321/api/auth/callback/laggy.computer",
         ],
-        whitelist_group: Some("paste"),
+        groups: distinct_groups(&["paste"]),
     },
     // old files service is offline
     // "https://open.spotify.com/track/2xtP8RNbo2BEMzLX7tK7aq" => ClientDef {
@@ -44,20 +81,20 @@ pub static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
     //         "http://localhost:4126/auth/cb",
     //         "https://files.laggy.computer/auth/cb",
     //     ],
-    //     whitelist_group: None,
+    //     groups: distinct_groups(&[]),
     // },
     "https://open.spotify.com/track/1VLZs2A4GUrd8jCZJRiTzb" => ClientDef {
         redirect_uris: &[
             "http://localhost:8787/api/login/oauth/cb",
             "https://beetroot.farm/api/login/oauth/cb",
         ],
-        whitelist_group: None,
+        groups: distinct_groups(&[]),
     },
     "https://open.spotify.com/track/12Be8mPRqoT9lk44WQv6uB" => ClientDef {
         redirect_uris: &[
             "https://files.laggy.computer/apps/user_oidc/code",
         ],
-        whitelist_group: Some("nextcloud")
+        groups: distinct_groups(&["nextcloud"]),
     }
 };
 
@@ -75,20 +112,26 @@ pub(crate) async fn client_email_allowed(
     let Some(client) = CLIENTS.get(client_id) else {
         return Ok(false);
     };
-    let Some(group) = client.whitelist_group else {
+    if client.groups.is_empty() {
         return Ok(true);
-    };
+    }
 
-    diesel::select(exists(
-        group_whitelist::dsl::group_whitelist.filter(
+    let matched = group_whitelist::table
+        .filter(
             group_whitelist::group_
-                .eq(group)
+                .eq_any(client.groups)
                 .and(group_whitelist::email.eq(email)),
-        ),
-    ))
-    .get_result::<bool>(db)
-    .await
-    .context("check group whitelist")
+        )
+        .count()
+        .get_result::<i64>(db)
+        .await
+        .context("check whitelist")?;
+
+    #[expect(
+        clippy::unwrap_used,
+        reason = "if you have this many groups you are insane"
+    )]
+    Ok(matched == i64::try_from(client.groups.len()).unwrap())
 }
 
 #[derive(Debug, Deserialize, Copy, Clone, Hash, PartialEq, Eq)]
