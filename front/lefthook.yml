@@ -1,0 +1,11 @@
+pre-commit:
+  parallel: true
+  commands:
+    oxfmt:
+      glob: "*.{ts,tsx,js,jsx,cjs,astro,json,jsonc}"
+      run: pnpm fmt
+      stage_fixed: true
+    oxlint:
+      glob: "*.{ts,tsx,js,jsx,cjs,astro}"
+      run: pnpm lint:fix
+      stage_fixed: true

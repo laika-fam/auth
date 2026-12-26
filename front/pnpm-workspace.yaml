@@ -1,0 +1,6 @@
+allowBuilds:
+  esbuild: true
+  lefthook: true
+  sharp: true
+
+minimumReleaseAge: 1440

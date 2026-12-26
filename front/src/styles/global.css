@@ -1,0 +1,29 @@
+@font-face {
+  font-family: "Comic Sans MS";
+  src: url("/Comic_Sans_MS.ttf") format("truetype");
+  font-weight: normal;
+  font-style: normal;
+}
+
+.astro-code {
+  padding: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+  /*noinspection CssUnresolvedCustomProperty*/
+  .astro-code,
+  .astro-code span {
+    /* biome-ignore lint/complexity/noImportantStyles: tbh we have to */
+    color: var(--shiki-dark) !important;
+    /* biome-ignore lint/complexity/noImportantStyles: tbh we have to */
+    background-color: var(--shiki-dark-bg) !important;
+    /* biome-ignore lint/complexity/noImportantStyles: tbh we have to */
+    font-style: var(--shiki-dark-font-style) !important;
+    /* biome-ignore lint/complexity/noImportantStyles: tbh we have to */
+    font-weight: var(--shiki-dark-font-weight) !important;
+    /* biome-ignore lint/complexity/noImportantStyles: tbh we have to */
+    text-decoration: var(--shiki-dark-text-decoration) !important;
+  }
+}

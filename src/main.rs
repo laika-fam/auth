@@ -161,6 +161,7 @@ async fn main() {
         .nest("/oauth/cb", callback::router())
         .route("/token", post(token::post))
         .route("/userinfo", get(userinfo::get))
+        .fallback_service(tower_http::services::ServeDir::new("./front-build"))
         .layer(tower_cookies::CookieManagerLayer::new())
         .with_state(app_state);
 

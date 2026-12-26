@@ -1,0 +1,36 @@
+{
+  "name": "auth-front",
+  "version": "0.0.1",
+  "private": true,
+  "description": "yee",
+  "type": "module",
+  "scripts": {
+    "dev": "dotenv -- astro dev",
+    "build": "astro check && astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix"
+  },
+  "dependencies": {
+    "@astrojs/check": "0.9.12",
+    "astro": "7.5.2",
+    "dotenv-cli": "11.1.0",
+    "lefthook": "2.1.9",
+    "shiki": "4.6.1",
+    "typescript": "6.0.3"
+  },
+  "devDependencies": {
+    "eslint-plugin-solid": "0.20.1",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.0.2009"
+  },
+  "engines": {
+    "node": "^26.15.1",
+    "pnpm": "^12"
+  },
+  "packageManager": "pnpm@12.15.0"
+}
