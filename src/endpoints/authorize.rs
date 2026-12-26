@@ -2,7 +2,7 @@ use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::group_whitelist;
 use crate::endpoints::callback::goog;
-use crate::endpoints::oauth::redirect_error;
+use crate::endpoints::redirect_error;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
 use crate::model::SESSION_COOKIE_NAME;

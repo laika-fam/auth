@@ -3,7 +3,7 @@ use crate::db::schema::refresh_token;
 use crate::endpoints::authorize::CLIENTS;
 use crate::endpoints::authorize::client_email_allowed;
 use crate::endpoints::callback::goog::fetch_userinfo;
-use crate::endpoints::oauth::token_error;
+use crate::endpoints::token_error;
 use crate::model::AccessToken;
 use crate::model::RefreshTokenInsert;
 use crate::model::RefreshTokenSelect;

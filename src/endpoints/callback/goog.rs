@@ -2,7 +2,7 @@ use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::endpoints::authorize::client_email_allowed;
 use crate::endpoints::authorize::found_redirect;
-use crate::endpoints::oauth::redirect_error;
+use crate::endpoints::redirect_error;
 use crate::model::AuthCode;
 use crate::model::SESSION_COOKIE_NAME;
 use crate::model::Session;
