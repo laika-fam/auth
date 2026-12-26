@@ -10,6 +10,7 @@ pub(crate) use model::Result;
 use crate::endpoints::authorize;
 use crate::endpoints::callback;
 use crate::endpoints::jwks;
+use crate::endpoints::logout;
 use crate::endpoints::openid_config;
 use crate::endpoints::token;
 use crate::endpoints::userinfo;
@@ -159,6 +160,7 @@ async fn main() {
         .route("/jwks.json", get(jwks::get))
         .route("/authorize", get(authorize::get))
         .nest("/oauth/cb", callback::router())
+        .route("/logout", get(logout::get).post(logout::post))
         .route("/token", post(token::post))
         .route("/userinfo", get(userinfo::get))
         .layer(tower_cookies::CookieManagerLayer::new())
