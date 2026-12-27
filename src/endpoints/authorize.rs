@@ -263,22 +263,4 @@ pub(crate) async fn get(
         "/login/choose?state={}",
         state_id.simple()
     ))?)
-
-    // TODO: interactive page here, do not go straight to google
-
-    // let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
-    //     .context("parse base goog oauth url")?;
-    // {
-    //     let mut query_pairs = url.query_pairs_mut();
-    //     query_pairs.append_pair("client_id", &state.google_client_id);
-    //     query_pairs.append_pair("redirect_uri", &goog::redirect_url(&state));
-    //     query_pairs.append_pair("response_type", "code");
-    //     query_pairs.append_pair("scope", &query.scope);
-    //     query_pairs.append_pair("access_type", "offline");
-    //     query_pairs.append_pair("state", &state_id);
-    //     query_pairs.append_pair("prompt", "consent");
-    //     query_pairs.append_pair("hl", "en-GB");
-    // }
-    //
-    // Ok(found_redirect(url.as_str()))
 }

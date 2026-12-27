@@ -15,10 +15,13 @@ export default defineConfig({
           target: "http://localhost:1989",
           changeOrigin: true,
         },
-        "/(oidc|oauth|login|logout)": {
+        "/(oidc|oauth|logout)": {
           target: "http://localhost:1989",
           changeOrigin: true,
-          bypass: async (req) => req.method === "GET",
+        },
+        "/login/choice": {
+          target: "http://localhost:1989",
+          changeOrigin: true,
         },
       },
     },

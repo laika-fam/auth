@@ -19,7 +19,7 @@ use serde::Deserialize;
 use std::sync::Arc;
 use tower_cookies::Cookie;
 
-pub(crate) fn redirect_url(state: &AppState) -> String {
+pub(crate) fn redirect_url_from_goog(state: &AppState) -> String {
     format!("{}/oauth/cb/goog", state.issuer)
 }
 
@@ -126,7 +126,7 @@ pub(super) async fn get(
             ("code", &*query_code),
             ("client_id", &state.google_client_id),
             ("client_secret", &state.google_client_secret),
-            ("redirect_uri", &redirect_url(&state)),
+            ("redirect_uri", &redirect_url_from_goog(&state)),
             ("grant_type", "authorization_code"),
         ])
         .send()
