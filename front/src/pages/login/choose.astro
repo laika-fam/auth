@@ -4,12 +4,10 @@ import Layout from "../../layouts/Layout.astro";
 
 <Layout>
   <div style="display: flex; flex-direction: column">
-    <form>
+    <form action="/login/choice/goog">
       <input type="text" hidden name="state" class="state" />
       <label>
-        <button type="submit" formaction="/login/choice/goog">
-          sign in with goog
-        </button>
+        <button type="submit">sign in with goog</button>
       </label>
     </form>
     <label>
@@ -18,9 +16,25 @@ import Layout from "../../layouts/Layout.astro";
     <label>
       <button>sign in with email OTP</button>
     </label>
-    <label>
-      <button>register an email</button>
-    </label>
+    <form style="display: flex; flex-direction: row" action="/login/choice/register">
+      <input type="text" hidden name="state" class="state" />
+      <button id="start_account_registration" type="button">
+        register an email
+      </button>
+      <label hidden>
+        register an email:{" "}
+        <input
+          type="email"
+          placeholder="greeneggs@ham.com"
+          hidden
+          name="email"
+          id="register_email_box"
+        />
+      </label>{" "}
+      <button hidden id="submit_account_registration" type="submit">
+        go
+      </button>
+    </form>
   </div>
 </Layout>
 
@@ -29,11 +43,25 @@ import Layout from "../../layouts/Layout.astro";
   for (const stateBox of stateBoxes) {
     stateBox.value = new URLSearchParams(window.location.search).get("state") ?? "";
   }
+
+  const startAccountRegistration = document.getElementById("start_account_registration");
+  const registerEmailBox = document.getElementById("register_email_box");
+  const submitAccountRegistration = document.getElementById("submit_account_registration");
+  if (startAccountRegistration && registerEmailBox && submitAccountRegistration) {
+    startAccountRegistration.addEventListener("click", () => {
+      registerEmailBox.hidden = false;
+      if (registerEmailBox.parentElement) {
+        registerEmailBox.parentElement.hidden = false;
+      }
+      startAccountRegistration.hidden = true;
+      submitAccountRegistration.hidden = false;
+    });
+  }
 </script>
 
 <style>
   label {
-    display: inline-block;
+    //display: inline-block;
     width: fit-content;
   }
 </style>
