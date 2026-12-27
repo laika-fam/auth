@@ -10,6 +10,7 @@ pub(crate) use model::Result;
 use crate::endpoints::authorize;
 use crate::endpoints::callback;
 use crate::endpoints::jwks;
+use crate::endpoints::login;
 use crate::endpoints::logout;
 use crate::endpoints::openid_config;
 use crate::endpoints::token;
@@ -142,27 +143,22 @@ impl Deref for AppState {
     }
 }
 
-async fn robots() -> &'static str {
-    include_str!("robots.txt")
-}
-
-async fn ping() -> &'static str {
-    "pong"
-}
-
 #[tokio::main]
 async fn main() {
     let app_state = AppState::new().await;
     let app = Router::new()
-        .route("/robots.txt", get(robots))
-        .route("/ping", get(ping))
         .route("/.well-known/openid-configuration", get(openid_config::get))
-        .route("/jwks.json", get(jwks::get))
-        .route("/authorize", get(authorize::get))
+        .nest(
+            "/oidc",
+            Router::new()
+                .route("/jwks.json", get(jwks::get))
+                .route("/authorize", get(authorize::get))
+                .route("/token", post(token::post))
+                .route("/userinfo", get(userinfo::get)),
+        )
         .nest("/oauth/cb", callback::router())
+        .nest("/login", login::router())
         .route("/logout", get(logout::get).post(logout::post))
-        .route("/token", post(token::post))
-        .route("/userinfo", get(userinfo::get))
         .fallback_service(
             tower_http::services::ServeDir::new("./front-build")
                 .append_index_html_on_directories(true),

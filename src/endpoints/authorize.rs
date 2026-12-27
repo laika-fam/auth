@@ -212,6 +212,8 @@ pub(crate) async fn get(
             query.scope.split(' ').all(|s| session_scopes.contains(s))
         }
     {
+        // TODO: check client_email_allowed, check passkey_whitelist row exists, check verified
+
         let auth_code = uuid::Uuid::new_v4();
 
         state
@@ -285,4 +287,5 @@ pub(crate) async fn get(
     }
 
     Ok(found_redirect(url.as_str()))
+    // TODO: interactive page here, do not go straight to google
 }

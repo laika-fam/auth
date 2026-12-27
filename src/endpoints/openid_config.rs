@@ -14,10 +14,10 @@ pub(crate) async fn get(State(state): State<AppState>) -> axum::http::Response<a
 
     let mut r = axum::Json(serde_json::json!({
         "issuer": issuer,
-        "authorization_endpoint": format!("{}/authorize", issuer),
-        "token_endpoint": format!("{}/token", issuer),
-        "userinfo_endpoint": format!("{}/userinfo", issuer),
-        "jwks_uri": format!("{}/jwks.json", issuer),
+        "authorization_endpoint": format!("{}/oidc/authorize", issuer),
+        "token_endpoint": format!("{}/oidc/token", issuer),
+        "userinfo_endpoint": format!("{}/oidc/userinfo", issuer),
+        "jwks_uri": format!("{}/oidc/jwks.json", issuer),
         "scopes_supported": [
             "openid",
             "profile",
