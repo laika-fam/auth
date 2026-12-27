@@ -16,7 +16,7 @@ export default defineConfig({
           target: "http://localhost:1989",
           changeOrigin: true,
         },
-        "/(oidc|oauth|logout)": {
+        "^/oidc|oauth|logout": {
           target: "http://localhost:1989",
           changeOrigin: true,
         },
