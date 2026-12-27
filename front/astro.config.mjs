@@ -4,10 +4,11 @@ import { defineConfig } from "astro/config";
 
 // https://astro.build/config
 export default defineConfig({
-  site: process.env.DEV === "1" ? "http://localhost:4321" : "https://auth.laggy.computer",
+  site: process.env.DEV === "1" ? "http://localhost:1990" : "https://auth.laggy.computer",
   output: "static",
   outDir: "../front-build",
   build: { format: "directory" },
+  server: { port: 1990 },
   vite: {
     server: {
       proxy: {
