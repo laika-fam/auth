@@ -1,16 +1,17 @@
 ---
-import { BACKEND_URL } from "../../constants";
 import Layout from "../../layouts/Layout.astro";
 ---
 
 <Layout>
-  <form style="display: flex; flex-direction: column">
-    <input type="text" hidden name="state" id="state" />
-    <label>
-      <button type="submit" formaction={`${BACKEND_URL}/login/choice/goog`}>
-        sign in with goog
-      </button>
-    </label>
+  <div style="display: flex; flex-direction: column">
+    <form>
+      <input type="text" hidden name="state" class="state" />
+      <label>
+        <button type="submit" formaction="/login/choice/goog">
+          sign in with goog
+        </button>
+      </label>
+    </form>
     <label>
       <button>sign in with passkey</button>
     </label>
@@ -20,12 +21,12 @@ import Layout from "../../layouts/Layout.astro";
     <label>
       <button>register an email</button>
     </label>
-  </form>
+  </div>
 </Layout>
 
 <script>
-  const stateBox = document.getElementById("state") as HTMLInputElement | undefined;
-  if (stateBox) {
+  const stateBoxes = document.getElementsByClassName("state") as HTMLCollectionOf<HTMLInputElement>;
+  for (const stateBox of stateBoxes) {
     stateBox.value = new URLSearchParams(window.location.search).get("state") ?? "";
   }
 </script>
