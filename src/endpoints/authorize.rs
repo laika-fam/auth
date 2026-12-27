@@ -1,7 +1,7 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::group_whitelist;
-use crate::endpoints::callback::goog;
+use crate::endpoints::found_redirect;
 use crate::endpoints::redirect_error;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
@@ -156,48 +156,35 @@ pub(crate) struct AuthorizeQuery {
     prompt: Option<PromptType>,
 }
 
-pub fn found_redirect(location: &str) -> Response {
-    #[expect(
-        clippy::unwrap_used,
-        reason = "we didn't poison this builder, but checking can't hurt (instead of unwrap_unchecked)"
-    )]
-    Response::builder()
-        .header(
-            axum::http::header::LOCATION,
-            // safety: url crate enforces no NUL
-            unsafe { axum::http::HeaderValue::from_str(location).unwrap_unchecked() },
-        )
-        .status(StatusCode::FOUND)
-        .body(axum::body::Body::empty())
-        .unwrap()
-}
-
 #[axum_macros::debug_handler]
 pub(crate) async fn get(
     State(state): State<AppState>,
     cookies: tower_cookies::Cookies,
-    Query(mut query): Query<AuthorizeQuery>,
+    Query(query): Query<AuthorizeQuery>,
 ) -> crate::Result<Response<axum::body::Body>> {
-    if !client_redirect_ok(&query.client_id, query.redirect_uri.as_str()) {
+    let redirect_uri = Arc::into_inner(query.redirect_uri)
+        .context("redirect_uri is newly deserialized thus solely owned")?;
+
+    if !client_redirect_ok(&query.client_id, redirect_uri.as_str()) {
         return Ok((StatusCode::BAD_REQUEST, EXTREMELY_LOUD_INCORRECT_BUZZER).into_response());
     }
 
     if &*query.response_type != "code" {
         return Ok(redirect_error(
-            &query.redirect_uri,
+            &redirect_uri,
             "unsupported_response_type",
             Some(EXTREMELY_LOUD_INCORRECT_BUZZER),
             query.state.as_deref(),
-        ));
+        )?);
     }
 
     if &*query.code_challenge_method != "S256" {
         return Ok(redirect_error(
-            &query.redirect_uri,
+            &redirect_uri,
             "invalid_request",
             Some(EXTREMELY_LOUD_INCORRECT_BUZZER),
             query.state.as_deref(),
-        ));
+        )?);
     }
 
     let sess_id = cookies
@@ -226,14 +213,14 @@ pub(crate) async fn get(
                         ..(*sess_state).clone()
                     }),
                     client_id: query.client_id.clone(),
-                    redirect_uri: query.redirect_uri.clone(),
+                    redirect_uri: Arc::new(redirect_uri.clone()),
                     nonce: query.nonce.clone(),
                     code_challenge: query.code_challenge.clone(),
                 }),
             )
             .await;
 
-        let ret = Arc::make_mut(&mut query.redirect_uri);
+        let mut ret = redirect_uri;
         {
             let mut query_pairs = ret.query_pairs_mut();
             query_pairs.append_pair("code", SimpleUuidBuf::from(auth_code).as_ref());
@@ -242,11 +229,11 @@ pub(crate) async fn get(
             }
         }
 
-        return Ok(found_redirect(ret.as_str()));
+        return Ok(found_redirect(String::from(ret))?);
     }
 
     if query.prompt == Some(PromptType::None) {
-        let ret = Arc::make_mut(&mut query.redirect_uri);
+        let mut ret = redirect_uri;
         {
             let mut query_pairs = ret.query_pairs_mut();
             query_pairs.append_pair("error", "login_required");
@@ -255,16 +242,13 @@ pub(crate) async fn get(
             }
         }
 
-        return Ok(found_redirect(ret.as_str()));
+        return Ok(found_redirect(String::from(ret))?);
     }
-
-    let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
-        .context("parse base goog oauth url")?;
 
     let state_id = {
         let backing_state = BackingOauthState {
             client_id: query.client_id,
-            redirect_uri: query.redirect_uri,
+            redirect_uri: Arc::new(redirect_uri.clone()),
             state: query.state,
             code_challenge: query.code_challenge,
             nonce: query.nonce,
@@ -272,20 +256,29 @@ pub(crate) async fn get(
         };
         let id = uuid::Uuid::new_v4();
         state.backing_oauth_states.insert(id, backing_state).await;
-        id.to_string()
+        id
     };
-    {
-        let mut query_pairs = url.query_pairs_mut();
-        query_pairs.append_pair("client_id", &state.google_client_id);
-        query_pairs.append_pair("redirect_uri", &goog::redirect_url(&state));
-        query_pairs.append_pair("response_type", "code");
-        query_pairs.append_pair("scope", &query.scope);
-        query_pairs.append_pair("access_type", "offline");
-        query_pairs.append_pair("state", &state_id);
-        query_pairs.append_pair("prompt", "consent");
-        query_pairs.append_pair("hl", "en-GB");
-    }
 
-    Ok(found_redirect(url.as_str()))
+    Ok(found_redirect(format!(
+        "/login/choose?state={}",
+        state_id.simple()
+    ))?)
+
     // TODO: interactive page here, do not go straight to google
+
+    // let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
+    //     .context("parse base goog oauth url")?;
+    // {
+    //     let mut query_pairs = url.query_pairs_mut();
+    //     query_pairs.append_pair("client_id", &state.google_client_id);
+    //     query_pairs.append_pair("redirect_uri", &goog::redirect_url(&state));
+    //     query_pairs.append_pair("response_type", "code");
+    //     query_pairs.append_pair("scope", &query.scope);
+    //     query_pairs.append_pair("access_type", "offline");
+    //     query_pairs.append_pair("state", &state_id);
+    //     query_pairs.append_pair("prompt", "consent");
+    //     query_pairs.append_pair("hl", "en-GB");
+    // }
+    //
+    // Ok(found_redirect(url.as_str()))
 }

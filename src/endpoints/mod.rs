@@ -7,19 +7,34 @@ pub(crate) mod openid_config;
 pub(crate) mod token;
 pub(crate) mod userinfo;
 
-use crate::endpoints::authorize::found_redirect;
+use anyhow::Context as _;
 use axum::Json;
+use axum::body::Body;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
+
+fn found_redirect<L>(location: L) -> anyhow::Result<Response<Body>>
+where
+    L: AsRef<[u8]> + 'static,
+{
+    Response::builder()
+        .header(
+            axum::http::header::LOCATION,
+            HeaderValue::from_maybe_shared(location).context("invalid Location header value")?,
+        )
+        .status(StatusCode::FOUND)
+        .body(Body::empty())
+        .context("invalid Location header value")
+}
 
 fn redirect_error(
     redirect_uri: &url::Url,
     error: &str,
     error_description: Option<&str>,
     state: Option<&str>,
-) -> Response<axum::body::Body> {
+) -> anyhow::Result<Response<Body>> {
     let mut redirect_uri = redirect_uri.clone();
     {
         let mut query_pairs = redirect_uri.query_pairs_mut();
@@ -31,14 +46,10 @@ fn redirect_error(
             query_pairs.append_pair("state", state);
         }
     }
-    found_redirect(redirect_uri.as_str())
+    found_redirect(String::from(redirect_uri))
 }
 
-fn token_error(
-    status: StatusCode,
-    error: &str,
-    error_description: &str,
-) -> Response<axum::body::Body> {
+fn token_error(status: StatusCode, error: &str, error_description: &str) -> Response<Body> {
     let mut response = (
         status,
         Json(serde_json::json!({
