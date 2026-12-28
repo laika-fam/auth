@@ -6,6 +6,7 @@ mod goog {
     use crate::AppState;
     use crate::endpoints::callback::goog::redirect_url_from_goog;
     use crate::endpoints::found_redirect;
+    use crate::model::SimpleUuidBuf;
     use anyhow::Context as _;
     use axum::Form;
     use axum::extract::State;
@@ -37,7 +38,7 @@ mod goog {
             query_pairs.append_pair("response_type", "code");
             query_pairs.append_pair("scope", &backing_state.scope);
             query_pairs.append_pair("access_type", "offline");
-            query_pairs.append_pair("state", &form.state.simple().to_string());
+            query_pairs.append_pair("state", SimpleUuidBuf::from(form.state).as_ref());
             query_pairs.append_pair("prompt", "consent");
             query_pairs.append_pair("hl", "en-GB");
         }
@@ -51,6 +52,7 @@ mod email {
     use crate::db::schema::passkey_whitelist;
     use crate::endpoints::CloudflareResponse;
     use crate::endpoints::redirect_error;
+    use crate::model::SimpleUuidBuf;
     use anyhow::Context as _;
     use axum::Form;
     use axum::extract::State;
@@ -89,7 +91,7 @@ mod email {
                 Cow::Borrowed(&backing_state.redirect_uri),
                 "access_denied",
                 Some("you should get a shorter email"),
-                Some(&form.state.simple().to_string()),
+                Some(SimpleUuidBuf::from(form.state).as_ref()),
             )?);
         }
 
@@ -107,7 +109,7 @@ mod email {
                 Cow::Borrowed(&backing_state.redirect_uri),
                 "access_denied",
                 Some("see me"),
-                Some(&form.state.simple().to_string()),
+                Some(SimpleUuidBuf::from(form.state).as_ref()),
             )?);
         };
 
