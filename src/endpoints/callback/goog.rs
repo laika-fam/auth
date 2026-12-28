@@ -150,7 +150,8 @@ pub(super) async fn get(
                 backing_state.state.as_deref(),
             )?);
         }
-        return Err(anyhow::anyhow!("goog token exchange failed").into());
+        return Err(anyhow::anyhow!("goog token exchange failed"))
+            .with_status_code(StatusCode::BAD_REQUEST);
     };
 
     let backing_state = state
