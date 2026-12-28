@@ -51,7 +51,6 @@ mod email {
     use crate::db::schema::passkey_whitelist;
     use crate::endpoints::CloudflareResponse;
     use crate::endpoints::redirect_error;
-    use crate::model::WithStatusCode as _;
     use anyhow::Context as _;
     use axum::Form;
     use axum::extract::State;
@@ -65,6 +64,7 @@ mod email {
     use serde::Deserialize;
     use serde::Serialize;
     use std::borrow::Cow;
+    use std::sync::Arc;
 
     #[derive(Debug, Deserialize)]
     pub(super) struct RegisterForm {
@@ -80,7 +80,7 @@ mod email {
         let Some(backing_state) = state.backing_oauth_states.remove(&form.state).await else {
             return Ok((StatusCode::BAD_REQUEST, "i don't recognize that state").into_response());
         };
-        
+
         dbg!(Arc::strong_count(&backing_state.redirect_uri));
 
         let email = form.email.trim();
