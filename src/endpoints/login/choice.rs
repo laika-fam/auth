@@ -91,7 +91,7 @@ mod email {
                 Cow::Borrowed(&backing_state.redirect_uri),
                 "access_denied",
                 Some("you should get a shorter email"),
-                Some(SimpleUuidBuf::from(form.state).as_ref()),
+                backing_state.state.as_deref(),
             )?);
         }
 
@@ -109,7 +109,7 @@ mod email {
                 Cow::Borrowed(&backing_state.redirect_uri),
                 "access_denied",
                 Some("see me"),
-                Some(SimpleUuidBuf::from(form.state).as_ref()),
+                backing_state.state.as_deref(),
             )?);
         };
 
