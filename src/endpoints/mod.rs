@@ -7,6 +7,7 @@ pub(crate) mod openid_config;
 pub(crate) mod token;
 pub(crate) mod userinfo;
 
+use std::borrow::Cow;
 use anyhow::Context as _;
 use axum::Json;
 use axum::body::Body;
@@ -14,6 +15,7 @@ use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
+use serde::Deserialize;
 
 fn found_redirect<L>(location: L) -> anyhow::Result<Response<Body>>
 where
@@ -29,13 +31,13 @@ where
         .context("invalid Location header value")
 }
 
-fn redirect_error(
-    redirect_uri: &url::Url,
+fn redirect_error<'u>(
+    redirect_uri: Cow<'u, url::Url>,
     error: &str,
     error_description: Option<&str>,
     state: Option<&str>,
 ) -> anyhow::Result<Response<Body>> {
-    let mut redirect_uri = redirect_uri.clone();
+    let mut redirect_uri = redirect_uri.into_owned();
     {
         let mut query_pairs = redirect_uri.query_pairs_mut();
         query_pairs.append_pair("error", error);
@@ -67,4 +69,20 @@ fn token_error(status: StatusCode, error: &str, error_description: &str) -> Resp
         const { HeaderValue::from_static("no-cache") },
     );
     response
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CloudflareResponse<T> {
+    errors: Vec<CloudflareMessage>,
+    messages: Vec<CloudflareMessage>,
+    // success: bool,
+    result: T,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CloudflareMessage {
+    code: u64,
+    // message: String,
+    // documentation_url: Option<String>,
+    // source?: { pointer?: string },
 }

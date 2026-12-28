@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::group_whitelist;
@@ -171,7 +172,7 @@ pub(crate) async fn get(
 
     if &*query.response_type != "code" {
         return Ok(redirect_error(
-            &redirect_uri,
+            Cow::Owned(redirect_uri),
             "unsupported_response_type",
             Some(EXTREMELY_LOUD_INCORRECT_BUZZER),
             query.state.as_deref(),
@@ -180,7 +181,7 @@ pub(crate) async fn get(
 
     if &*query.code_challenge_method != "S256" {
         return Ok(redirect_error(
-            &redirect_uri,
+            Cow::Owned(redirect_uri),
             "invalid_request",
             Some(EXTREMELY_LOUD_INCORRECT_BUZZER),
             query.state.as_deref(),

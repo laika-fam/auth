@@ -44,12 +44,14 @@ struct AppStateInner {
     pub http: reqwest::Client,
     pub issuer: Box<str>,
     pub keys: Jwks,
-    // if more providers, split this up
     pub backing_oauth_states: MokaKV<uuid::Uuid, BackingOauthState>,
     pub sessions: MokaKV<uuid::Uuid, Arc<Session>>,
     pub session_ttl: core::time::Duration,
     pub google_client_id: Box<str>,
     pub google_client_secret: Box<str>,
+    pub cloudflare_account_id: uuid::Uuid,
+    pub cloudflare_api_token: Box<str>,
+    pub email_from_address: Box<str>,
     pub auth_codes: MokaKV<uuid::Uuid, Arc<AuthCode>>,
     pub access_tokens: MokaKV<uuid::Uuid, Arc<AccessToken>>,
     pub access_token_ttl: core::time::Duration,
@@ -114,6 +116,9 @@ impl AppState {
             session_ttl,
             google_client_id: assert_var::<String>("GOOGLE_CLIENT_ID").into_boxed_str(),
             google_client_secret: assert_var::<String>("GOOGLE_CLIENT_SECRET").into_boxed_str(),
+            cloudflare_account_id: assert_var("CLOUDFLARE_ACCOUNT_ID"),
+            cloudflare_api_token: assert_var::<String>("CLOUDFLARE_API_TOKEN").into_boxed_str(),
+            email_from_address: assert_var::<String>("EMAIL_FROM_ADDRESS").into_boxed_str(),
             auth_codes: moka::future::Cache::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)

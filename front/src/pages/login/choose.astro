@@ -4,7 +4,7 @@ import Layout from "../../layouts/Layout.astro";
 
 <Layout>
   <div style="display: flex; flex-direction: column">
-    <form action="/login/choice/goog">
+    <form action="/login/choice/goog" method="POST">
       <input type="text" hidden name="state" class="state" />
       <label>
         <button type="submit">sign in with goog</button>
@@ -16,7 +16,7 @@ import Layout from "../../layouts/Layout.astro";
     <label>
       <button>sign in with email OTP</button>
     </label>
-    <form style="display: flex; flex-direction: row" action="/login/choice/register">
+    <form style="display: flex; flex-direction: row" action="/login/choice/register" method="POST">
       <input type="text" hidden name="state" class="state" />
       <button id="start_account_registration" type="button">
         register an email
@@ -26,6 +26,8 @@ import Layout from "../../layouts/Layout.astro";
         <input
           type="email"
           placeholder="greeneggs@ham.com"
+          maxlength="90"
+          required
           hidden
           name="email"
           id="register_email_box"
@@ -45,7 +47,7 @@ import Layout from "../../layouts/Layout.astro";
   }
 
   const startAccountRegistration = document.getElementById("start_account_registration");
-  const registerEmailBox = document.getElementById("register_email_box");
+  const registerEmailBox = document.getElementById("register_email_box") as HTMLInputElement | null;
   const submitAccountRegistration = document.getElementById("submit_account_registration");
   if (startAccountRegistration && registerEmailBox && submitAccountRegistration) {
     startAccountRegistration.addEventListener("click", () => {
@@ -56,12 +58,15 @@ import Layout from "../../layouts/Layout.astro";
       startAccountRegistration.hidden = true;
       submitAccountRegistration.hidden = false;
     });
+
+    submitAccountRegistration.addEventListener("click", () => {
+      registerEmailBox.value = registerEmailBox.value.trim();
+    });
   }
 </script>
 
 <style>
   label {
-    //display: inline-block;
     width: fit-content;
   }
 </style>

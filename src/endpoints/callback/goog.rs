@@ -16,6 +16,7 @@ use axum::http::Response;
 use axum::http::StatusCode;
 use core::ops::Add as _;
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::sync::Arc;
 use tower_cookies::Cookie;
 
@@ -88,7 +89,7 @@ pub(super) async fn get(
                 && let Some(backing_state) = state.backing_oauth_states.remove(&query_state).await
             {
                 return Ok(redirect_error(
-                    &backing_state.redirect_uri,
+                    Cow::Borrowed(&backing_state.redirect_uri),
                     &error,
                     error_description.as_deref(),
                     backing_state.state.as_deref(),
@@ -143,7 +144,7 @@ pub(super) async fn get(
     let Some(tokens) = tokens else {
         if let Some(backing_state) = state.backing_oauth_states.get(&query_state).await {
             return Ok(redirect_error(
-                &backing_state.redirect_uri,
+                Cow::Borrowed(&backing_state.redirect_uri),
                 "server_error",
                 Some("goog token exchange failed"),
                 backing_state.state.as_deref(),
@@ -162,7 +163,7 @@ pub(super) async fn get(
     // surely the token has not expired already?
     let Ok(userinfo) = fetch_userinfo(&state.http, &tokens.access_token).await else {
         return Ok(redirect_error(
-            &backing_state.redirect_uri,
+            Cow::Borrowed(&backing_state.redirect_uri),
             "server_error",
             Some("goog userinfo lookup failed"),
             backing_state.state.as_deref(),
@@ -173,7 +174,7 @@ pub(super) async fn get(
 
     if !client_email_allowed(&mut db, &backing_state.client_id, &userinfo.email).await? {
         return Ok(redirect_error(
-            &backing_state.redirect_uri,
+            Cow::Borrowed(&backing_state.redirect_uri),
             "access_denied",
             Some("you aren't allowed here"),
             backing_state.state.as_deref(),
