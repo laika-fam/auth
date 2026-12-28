@@ -31,8 +31,8 @@ where
         .context("invalid Location header value")
 }
 
-fn redirect_error<'u>(
-    redirect_uri: Cow<'u, url::Url>,
+fn redirect_error(
+    redirect_uri: Cow<'_, url::Url>,
     error: &str,
     error_description: Option<&str>,
     state: Option<&str>,
