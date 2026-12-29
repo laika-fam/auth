@@ -16,6 +16,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
 use serde::Deserialize;
+use serde::Serialize;
 use std::borrow::Cow;
 
 fn found_redirect<L>(location: L) -> anyhow::Result<Response<Body>>
@@ -53,12 +54,18 @@ fn redirect_error(
 }
 
 fn token_error(status: StatusCode, error: &str, error_description: &str) -> Response<Body> {
+    #[derive(Debug, Serialize)]
+    struct ErrorBody<'e> {
+        error: &'e str,
+        error_description: &'e str,
+    }
+
     let mut response = (
         status,
-        Json(serde_json::json!({
-            "error": error,
-            "error_description": error_description,
-        })),
+        Json(ErrorBody {
+            error,
+            error_description,
+        }),
     )
         .into_response();
     response.headers_mut().insert(
