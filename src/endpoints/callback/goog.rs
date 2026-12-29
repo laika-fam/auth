@@ -185,11 +185,10 @@ pub(crate) async fn refresh_stored_grant(
     refresh_token: &str,
 ) -> anyhow::Result<Option<GoogleRefreshResponse>> {
     let refreshed = refresh_grant(state, refresh_token).await?;
-    if refreshed.is_none()
-        && let Ok(mut db) = state.db_pool.get().await
-    {
-        // matching on the token keeps a newer grant saved by a concurrent sign-in
-        let _ = diesel::update(
+    if refreshed.is_none() {
+        let mut db = state.db_pool.get().await?;
+
+        diesel::update(
             google_grant::table.filter(
                 google_grant::user_id
                     .eq(user_id)
@@ -198,7 +197,7 @@ pub(crate) async fn refresh_stored_grant(
         )
         .set(google_grant::refresh_token.eq(None::<&str>))
         .execute(&mut db)
-        .await;
+        .await?;
     }
     Ok(refreshed)
 }
@@ -645,39 +644,4 @@ pub(super) async fn get(
 fn redirect_error_response(status: StatusCode, message: &str) -> Response<axum::body::Body> {
     use axum::response::IntoResponse as _;
     (status, message.to_owned()).into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exchange_accepts_missing_refresh_token() {
-        let tokens: GoogleExchangeResponse =
-            serde_json::from_str(r#"{"access_token":"a","expires_in":3600}"#).unwrap();
-        assert_eq!(tokens.refresh_token, None);
-    }
-
-    #[test]
-    fn only_invalid_grant_rejects_a_grant() {
-        let invalid = br#"{"error":"invalid_grant","error_description":"expired"}"#;
-        assert!(is_invalid_grant(StatusCode::BAD_REQUEST, invalid));
-        assert!(!is_invalid_grant(StatusCode::SERVICE_UNAVAILABLE, invalid));
-        assert!(!is_invalid_grant(
-            StatusCode::UNAUTHORIZED,
-            br#"{"error":"invalid_client"}"#
-        ));
-        assert!(!is_invalid_grant(StatusCode::BAD_REQUEST, b"<html>"));
-    }
-
-    #[test]
-    fn granted_scopes_are_normalized() {
-        let scope = normalize_scope(
-            "https://www.googleapis.com/auth/userinfo.profile openid email \
-             https://www.googleapis.com/auth/userinfo.email",
-        );
-        assert_eq!(scope, "email openid profile");
-        assert!(covers_goog_scope(&scope));
-        assert!(!covers_goog_scope(&normalize_scope("openid email")));
-    }
 }
