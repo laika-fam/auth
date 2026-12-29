@@ -45,7 +45,7 @@ pub(super) async fn post(
 
     if !whitelisted {
         // not whitelisted
-        return Ok(message(StatusCode::FORBIDDEN, "see me"));
+        return Ok(message(StatusCode::FORBIDDEN, "you are not on the whitelist"));
     }
 
     todo!("if no associated user, send confirmation email")
