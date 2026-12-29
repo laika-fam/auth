@@ -225,9 +225,22 @@ pub(crate) struct AuthCode {
 
 pub(crate) const SESSION_COOKIE_NAME: &str = "sess";
 
+// id of a user_ row; serialized as u_ followed by the simple uuid form
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct UserId(pub uuid::Uuid);
+
+impl Serialize for UserId {
+    fn serialize<S>(&self, serializer: S) -> core::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.collect_str(&format_args!("u_{}", self.0.simple()))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Session {
-    pub user_id: uuid::Uuid,
+    pub user_id: UserId,
     pub email: Arc<str>,
     pub email_verified: bool,
     pub name: Arc<str>,
@@ -264,7 +277,7 @@ impl AsRef<str> for SimpleUuidBuf {
 
 #[derive(Debug)]
 pub(crate) struct AccessToken {
-    pub user_id: uuid::Uuid,
+    pub user_id: UserId,
     pub email: Arc<str>,
     pub email_verified: bool,
     pub name: Arc<str>,

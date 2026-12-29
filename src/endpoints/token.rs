@@ -9,6 +9,7 @@ use crate::endpoints::token_error;
 use crate::model::AccessToken;
 use crate::model::RefreshTokenInsert;
 use crate::model::RefreshTokenSelect;
+use crate::model::UserId;
 use axum::Form;
 use axum::Json;
 use axum::extract::State;
@@ -56,8 +57,7 @@ fn get_client_groups(client_id: &str) -> &'static [&'static str] {
 
 #[derive(Debug, Serialize)]
 struct IdTokenClaims<'o> {
-    #[serde(serialize_with = "crate::serde::serialize_user_id")]
-    sub: uuid::Uuid,
+    sub: UserId,
     email: &'o str,
     email_verified: bool,
     name: &'o str,
@@ -82,7 +82,7 @@ struct IdTokenClaims<'o> {
 }
 
 struct IssuedIdentity<'o> {
-    user_id: uuid::Uuid,
+    user_id: UserId,
     email: &'o str,
     email_verified: bool,
     name: &'o str,
@@ -255,7 +255,7 @@ pub(crate) async fn post(
                 };
                 match diesel::insert_into(refresh_token::table)
                     .values(RefreshTokenInsert {
-                        user_id: auth_code.session.user_id,
+                        user_id: auth_code.session.user_id.0,
                         email: &auth_code.session.email,
                         name: &auth_code.session.name,
                         picture: auth_code.session.picture.as_deref(),
@@ -264,7 +264,7 @@ pub(crate) async fn post(
                         google_grant_id: auth_code
                             .session
                             .has_google_grant
-                            .then_some(auth_code.session.user_id),
+                            .then_some(auth_code.session.user_id.0),
                         expires: Utc::now().add(state.refresh_token_ttl),
                     })
                     .returning(refresh_token::id)
@@ -501,7 +501,7 @@ pub(crate) async fn post(
             let id_token = match issue_id_token(
                 &state,
                 &IssuedIdentity {
-                    user_id: refresh_token_stored.user_id,
+                    user_id: UserId(refresh_token_stored.user_id),
                     email: &refresh_token_stored.email,
                     email_verified,
                     name: &refresh_token_stored.name,
@@ -527,7 +527,7 @@ pub(crate) async fn post(
                 .insert(
                     new_access_token_id,
                     Arc::new(AccessToken {
-                        user_id: refresh_token_stored.user_id,
+                        user_id: UserId(refresh_token_stored.user_id),
                         email: Arc::from(refresh_token_stored.email),
                         email_verified,
                         name: Arc::from(refresh_token_stored.name),

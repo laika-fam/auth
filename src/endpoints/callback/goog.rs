@@ -12,6 +12,7 @@ use crate::model::GoogleGrantInsert;
 use crate::model::SESSION_COOKIE_NAME;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
+use crate::model::UserId;
 use crate::model::WithStatusCode as _;
 use anyhow::Context as _;
 use axum::extract::OriginalUri;
@@ -307,7 +308,7 @@ async fn start_session(
     state: &AppState,
     cookies: &tower_cookies::Cookies,
     uri: &axum::http::Uri,
-    user_id: uuid::Uuid,
+    user_id: UserId,
     userinfo: GoogleUserInfo,
     tokens: GoogleExchangeResponse,
     got_tokens_at: chrono::DateTime<chrono::Utc>,
@@ -476,7 +477,7 @@ pub(super) async fn get(
         match ensure_grant(
             &state,
             db,
-            user_id,
+            user_id.0,
             tokens.refresh_token.as_deref(),
             tokens.scope.as_deref(),
         )
@@ -576,7 +577,7 @@ pub(super) async fn get(
     match ensure_grant(
         &state,
         db,
-        user_id,
+        user_id.0,
         tokens.refresh_token.as_deref(),
         tokens.scope.as_deref(),
     )

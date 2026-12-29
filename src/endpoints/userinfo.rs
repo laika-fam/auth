@@ -49,8 +49,7 @@ pub(crate) async fn get(
 
     #[derive(Debug, Serialize)]
     struct UserinfoResponse<'o> {
-        #[serde(serialize_with = "crate::serde::serialize_user_id")]
-        sub: uuid::Uuid,
+        sub: crate::model::UserId,
         #[serde(skip_serializing_if = "Option::is_none")]
         email: Option<&'o str>,
         #[serde(skip_serializing_if = "Option::is_none")]
