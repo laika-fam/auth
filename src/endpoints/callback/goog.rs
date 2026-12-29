@@ -1,6 +1,7 @@
 use crate::AppState;
 use crate::DbConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
+use crate::db::find_or_create_user_account;
 use crate::db::schema::google_grant;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
@@ -105,12 +106,6 @@ pub(crate) struct GoogleUserInfo {
     pub locale: Option<Arc<str>>,
 }
 
-impl GoogleUserInfo {
-    pub(crate) fn user_id(&self) -> Arc<str> {
-        Arc::from(format!("google_{}", self.id).into_boxed_str())
-    }
-}
-
 pub(crate) async fn fetch_userinfo(
     http: &reqwest::Client,
     access_token: &str,
@@ -176,7 +171,7 @@ async fn refresh_grant(
 
 pub(crate) async fn refresh_stored_grant(
     state: &AppState,
-    user_id: &str,
+    user_id: uuid::Uuid,
     refresh_token: &str,
 ) -> anyhow::Result<Option<GoogleRefreshResponse>> {
     let refreshed = refresh_grant(state, refresh_token).await?;
@@ -221,7 +216,7 @@ fn covers_goog_scope(scope: &str) -> bool {
 async fn ensure_grant(
     state: &AppState,
     mut db: DbConnection,
-    user_id: &str,
+    user_id: uuid::Uuid,
     issued_token: Option<&str>,
     issued_scope: Option<&str>,
 ) -> anyhow::Result<bool> {
@@ -304,10 +299,15 @@ struct GoogleExchangeResponse {
     // token_type: Box<str>,
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared by both callback paths; grouping adds nothing"
+)]
 async fn start_session(
     state: &AppState,
     cookies: &tower_cookies::Cookies,
     uri: &axum::http::Uri,
+    user_id: uuid::Uuid,
     userinfo: GoogleUserInfo,
     tokens: GoogleExchangeResponse,
     got_tokens_at: chrono::DateTime<chrono::Utc>,
@@ -315,7 +315,7 @@ async fn start_session(
 ) -> anyhow::Result<Arc<Session>> {
     let session_id = uuid::Uuid::new_v4();
     let session = Arc::new(Session {
-        user_id: userinfo.user_id(),
+        user_id,
         email: userinfo.email,
         email_verified: userinfo.verified_email,
         name: userinfo.name,
@@ -471,11 +471,12 @@ pub(super) async fn get(
         if !standalone_email_allowed(&mut db, &userinfo.email).await? {
             return Ok(found_redirect("/sign-in?error=denied")?);
         }
+        let user_id = find_or_create_user_account(&mut db, &userinfo.email).await?;
 
         match ensure_grant(
             &state,
             db,
-            &userinfo.user_id(),
+            user_id,
             tokens.refresh_token.as_deref(),
             tokens.scope.as_deref(),
         )
@@ -502,6 +503,7 @@ pub(super) async fn get(
             &state,
             &cookies,
             &uri,
+            user_id,
             userinfo,
             tokens,
             got_tokens_at,
@@ -558,7 +560,7 @@ pub(super) async fn get(
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
-    // goog users have no local account row; the client's whitelist is the only gate
+    // goog sign-in creates its account on demand; the client's whitelist is the only gate
     if !oauth_email_allowed(&mut db, &backing_state.client_id, &userinfo.email).await? {
         return Ok(redirect_error(
             Cow::Borrowed(&backing_state.redirect_uri),
@@ -567,10 +569,12 @@ pub(super) async fn get(
             backing_state.state.as_deref(),
         )?);
     }
+    let user_id = find_or_create_user_account(&mut db, &userinfo.email).await?;
+
     match ensure_grant(
         &state,
         db,
-        &userinfo.user_id(),
+        user_id,
         tokens.refresh_token.as_deref(),
         tokens.scope.as_deref(),
     )
@@ -601,6 +605,7 @@ pub(super) async fn get(
         &state,
         &cookies,
         &uri,
+        user_id,
         userinfo,
         tokens,
         got_tokens_at,

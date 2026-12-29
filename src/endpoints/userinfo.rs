@@ -49,7 +49,8 @@ pub(crate) async fn get(
 
     #[derive(Debug, Serialize)]
     struct UserinfoResponse<'o> {
-        sub: &'o str,
+        #[serde(serialize_with = "crate::serde::serialize_user_id")]
+        sub: uuid::Uuid,
         #[serde(skip_serializing_if = "Option::is_none")]
         email: Option<&'o str>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -79,7 +80,7 @@ pub(crate) async fn get(
     }
 
     let mut response = axum::Json(&UserinfoResponse {
-        sub: &access_token_stored.user_id,
+        sub: access_token_stored.user_id,
         email: scope_email.then_some(&*access_token_stored.email),
         email_verified: scope_email.then_some(access_token_stored.email_verified),
         name: scope_profile.then_some(&*access_token_stored.name),

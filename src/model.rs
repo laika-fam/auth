@@ -227,7 +227,7 @@ pub(crate) const SESSION_COOKIE_NAME: &str = "sess";
 
 #[derive(Debug, Clone)]
 pub(crate) struct Session {
-    pub user_id: Arc<str>,
+    pub user_id: uuid::Uuid,
     pub email: Arc<str>,
     pub email_verified: bool,
     pub name: Arc<str>,
@@ -264,7 +264,7 @@ impl AsRef<str> for SimpleUuidBuf {
 
 #[derive(Debug)]
 pub(crate) struct AccessToken {
-    pub user_id: Arc<str>,
+    pub user_id: uuid::Uuid,
     pub email: Arc<str>,
     pub email_verified: bool,
     pub name: Arc<str>,
@@ -281,32 +281,32 @@ pub(crate) struct AccessToken {
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::db::schema::refresh_token)]
 pub(crate) struct RefreshTokenInsert<'o> {
-    pub user_id: &'o str,
+    pub user_id: uuid::Uuid,
     pub email: &'o str,
     pub name: &'o str,
     pub picture: Option<&'o str>,
     pub client_id: &'o str,
     pub scope: &'o str,
-    pub google_grant_id: Option<&'o str>,
+    pub google_grant_id: Option<uuid::Uuid>,
     pub expires: chrono::DateTime<Utc>,
 }
 
 #[derive(Debug, HasQuery)]
 #[diesel(table_name = crate::db::schema::refresh_token)]
 pub(crate) struct RefreshTokenSelect {
-    pub user_id: String,
+    pub user_id: uuid::Uuid,
     pub email: String,
     pub name: String,
     pub picture: Option<String>,
     pub client_id: String,
     pub scope: String,
-    pub google_grant_id: Option<String>,
+    pub google_grant_id: Option<uuid::Uuid>,
 }
 
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::db::schema::google_grant)]
 pub(crate) struct GoogleGrantInsert<'o> {
-    pub user_id: &'o str,
+    pub user_id: uuid::Uuid,
     pub refresh_token: &'o str,
     pub scope: &'o str,
 }

@@ -56,7 +56,8 @@ fn get_client_groups(client_id: &str) -> &'static [&'static str] {
 
 #[derive(Debug, Serialize)]
 struct IdTokenClaims<'o> {
-    sub: &'o str,
+    #[serde(serialize_with = "crate::serde::serialize_user_id")]
+    sub: uuid::Uuid,
     email: &'o str,
     email_verified: bool,
     name: &'o str,
@@ -81,7 +82,7 @@ struct IdTokenClaims<'o> {
 }
 
 struct IssuedIdentity<'o> {
-    user_id: &'o str,
+    user_id: uuid::Uuid,
     email: &'o str,
     email_verified: bool,
     name: &'o str,
@@ -204,7 +205,7 @@ pub(crate) async fn post(
             let id_token = match issue_id_token(
                 &state,
                 &IssuedIdentity {
-                    user_id: &auth_code.session.user_id,
+                    user_id: auth_code.session.user_id,
                     email: &auth_code.session.email,
                     email_verified: auth_code.session.email_verified,
                     name: &auth_code.session.name,
@@ -229,7 +230,7 @@ pub(crate) async fn post(
                 .insert(
                     access_token_id,
                     Arc::new(AccessToken {
-                        user_id: auth_code.session.user_id.clone(),
+                        user_id: auth_code.session.user_id,
                         email: auth_code.session.email.clone(),
                         email_verified: auth_code.session.email_verified,
                         name: auth_code.session.name.clone(),
@@ -254,7 +255,7 @@ pub(crate) async fn post(
                 };
                 match diesel::insert_into(refresh_token::table)
                     .values(RefreshTokenInsert {
-                        user_id: &auth_code.session.user_id,
+                        user_id: auth_code.session.user_id,
                         email: &auth_code.session.email,
                         name: &auth_code.session.name,
                         picture: auth_code.session.picture.as_deref(),
@@ -263,7 +264,7 @@ pub(crate) async fn post(
                         google_grant_id: auth_code
                             .session
                             .has_google_grant
-                            .then_some(&*auth_code.session.user_id),
+                            .then_some(auth_code.session.user_id),
                         expires: Utc::now().add(state.refresh_token_ttl),
                     })
                     .returning(refresh_token::id)
@@ -346,7 +347,7 @@ pub(crate) async fn post(
             if let Some(grant_id) = refresh_token_stored.google_grant_id {
                 let Ok(stored_grant) = google_grant::table
                     .select(google_grant::refresh_token)
-                    .filter(google_grant::user_id.eq(&grant_id))
+                    .filter(google_grant::user_id.eq(grant_id))
                     .first::<Option<String>>(&mut db)
                     .await
                 else {
@@ -360,9 +361,9 @@ pub(crate) async fn post(
 
                 let fetched_at = Utc::now();
 
-                let refreshed = match stored_grant {
+                let refreshed = match &stored_grant {
                     Some(google_refresh_token) => {
-                        refresh_stored_grant(&state, &grant_id, &google_refresh_token).await
+                        refresh_stored_grant(&state, grant_id, google_refresh_token).await
                     }
                     None => Ok(None),
                 };
@@ -387,8 +388,33 @@ pub(crate) async fn post(
                 };
 
                 match fetch_userinfo(&state.http, &goog_resp.access_token).await {
+                    // accounts are keyed by email, so a different goog email is a different account
+                    Ok(userinfo) if *userinfo.email != *refresh_token_stored.email => {
+                        if let Ok(mut db) = state.db_pool.get().await {
+                            let _ = diesel::delete(
+                                refresh_token::table.filter(refresh_token::id.eq(refresh_token)),
+                            )
+                            .execute(&mut db)
+                            .await;
+                            // don't let the next holder of this email inherit the stale grant
+                            let _ = diesel::update(
+                                google_grant::table.filter(
+                                    google_grant::user_id
+                                        .eq(grant_id)
+                                        .and(google_grant::refresh_token.eq(&stored_grant)),
+                                ),
+                            )
+                            .set(google_grant::refresh_token.eq(None::<&str>))
+                            .execute(&mut db)
+                            .await;
+                        }
+                        return token_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_grant",
+                            "goog email changed, sign in again",
+                        );
+                    }
                     Ok(userinfo) => {
-                        refresh_token_stored.email = userinfo.email.to_string();
                         refresh_token_stored.name = userinfo.name.to_string();
                         refresh_token_stored.picture = userinfo.picture.map(|pic| pic.to_string());
                         email_verified = userinfo.verified_email;
@@ -461,7 +487,7 @@ pub(crate) async fn post(
             let id_token = match issue_id_token(
                 &state,
                 &IssuedIdentity {
-                    user_id: &refresh_token_stored.user_id,
+                    user_id: refresh_token_stored.user_id,
                     email: &refresh_token_stored.email,
                     email_verified,
                     name: &refresh_token_stored.name,
@@ -487,7 +513,7 @@ pub(crate) async fn post(
                 .insert(
                     new_access_token_id,
                     Arc::new(AccessToken {
-                        user_id: Arc::from(refresh_token_stored.user_id),
+                        user_id: refresh_token_stored.user_id,
                         email: Arc::from(refresh_token_stored.email),
                         email_verified,
                         name: Arc::from(refresh_token_stored.name),

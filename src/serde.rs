@@ -22,3 +22,11 @@ pub(crate) mod option_non_nil_uuid_simple {
             .and_then(|u| uuid::NonNilUuid::try_from(u.into_uuid()).ok()))
     }
 }
+
+// external user id: u_ followed by the same simple uuid form as every other id
+pub(crate) fn serialize_user_id<S>(id: &uuid::Uuid, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    serializer.collect_str(&format_args!("u_{}", id.simple()))
+}

@@ -79,7 +79,8 @@ pub(super) struct RegisterForm {
 }
 
 fn not_finished() -> Response {
-    // TODO: check if already registered, otherwise begin registration
+    // TODO: begin registration; after the email proof, find_or_create_user_account
+    // gives the account for this email, reusing one that goog sign-in already created
     message(
         StatusCode::NOT_IMPLEMENTED,
         "this email is verified, but the rest of registration isn't built yet",
