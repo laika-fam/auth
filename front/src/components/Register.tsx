@@ -60,7 +60,7 @@ export default function Register() {
         </form>
       </Show>
       <p role="status">{message()}</p>
-      <a href="/signin/">already have an account? sign in</a>
+      already have an account? <a href="/sign-in">sign in</a>
     </>
   );
 }
