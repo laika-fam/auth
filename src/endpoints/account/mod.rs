@@ -113,12 +113,14 @@ async fn post_goog(
     let state_id = uuid::Uuid::new_v4();
     let url = goog_authorize_url(&state, STANDALONE_SCOPE, state_id)?;
     state.standalone_goog_states.insert(state_id, ()).await;
+
     cookies.add(standalone_goog_cookie(
         &state,
         SimpleUuidBuf::from(state_id).as_ref().to_owned(),
     ));
-    let mut response = found_redirect(url)?;
+    let mut response = found_redirect(String::from(url))?;
     *response.status_mut() = StatusCode::SEE_OTHER;
+
     Ok(response)
 }
 

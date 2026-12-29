@@ -27,16 +27,15 @@ mod goog {
             return Ok((StatusCode::BAD_REQUEST, "i don't recognize that state").into_response());
         };
 
-        Ok(found_redirect(goog_authorize_url(
+        Ok(found_redirect(String::from(goog_authorize_url(
             &state,
             &backing_state.scope,
             form.state,
-        )?)?
+        )?))?
         .into_response())
     }
 }
 
-// only signing into an existing account lives here; registration is under /account
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route("/goog", post(goog::post))
 }

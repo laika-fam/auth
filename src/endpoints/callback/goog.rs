@@ -29,7 +29,7 @@ pub(crate) fn goog_authorize_url(
     state: &AppState,
     scope: &str,
     state_id: uuid::Uuid,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<url::Url> {
     let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
         .context("parse base goog oauth url")?;
     {
@@ -43,7 +43,7 @@ pub(crate) fn goog_authorize_url(
         query_pairs.append_pair("prompt", "consent");
         query_pairs.append_pair("hl", "en-GB");
     }
-    Ok(String::from(url))
+    Ok(url)
 }
 
 // matches the scopes advertised in discovery, so a later oauth client can reuse the session
