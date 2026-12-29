@@ -225,7 +225,6 @@ pub(crate) struct AuthCode {
 
 pub(crate) const SESSION_COOKIE_NAME: &str = "sess";
 
-// id of a user_ row; serialized as u_ followed by the simple uuid form
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct UserId(pub uuid::Uuid);
 
