@@ -6,10 +6,13 @@ import {
   postAccount,
   reloadOnRestore,
 } from "../scripts/account";
+import Status, { errorStatus, progressStatus, type StatusMessage } from "./Status";
 
 export default function SignOut() {
   const [session, setSession] = createSignal<AccountSession>();
-  const [message, setMessage] = createSignal("");
+  const [message, setMessage] = createSignal<StatusMessage | undefined>(
+    progressStatus("loading your session..."),
+  );
 
   reloadOnRestore();
   onSettled(() => {
@@ -21,8 +24,9 @@ export default function SignOut() {
           return;
         }
         setSession(current);
+        setMessage(undefined);
       } catch {
-        setMessage("couldn't load your session");
+        setMessage(errorStatus("couldn't load your session"));
       }
     })();
   });
@@ -38,6 +42,7 @@ export default function SignOut() {
             <button
               type="button"
               onClick={() => {
+                setMessage(progressStatus("signing out..."));
                 void (async () => {
                   try {
                     const result = await postAccount("/logout");
@@ -45,9 +50,9 @@ export default function SignOut() {
                       window.location.replace("/sign-in?signed_out=1");
                       return;
                     }
-                    setMessage(result.message);
+                    setMessage(errorStatus(result.message));
                   } catch {
-                    setMessage("couldn't sign out");
+                    setMessage(errorStatus("couldn't sign out"));
                   }
                 })();
               }}
@@ -57,7 +62,7 @@ export default function SignOut() {
           </section>
         )}
       </Show>
-      <p role="status">{message()}</p>
+      <Status message={message()} />
     </>
   );
 }

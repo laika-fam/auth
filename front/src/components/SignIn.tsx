@@ -1,16 +1,24 @@
 import { createSignal, onSettled } from "solid-js";
 
 import { currentSession, reloadOnRestore } from "../scripts/account";
+import Status, { errorStatus, progressStatus, type StatusMessage, successStatus } from "./Status";
 
 const errors = new Map([
   ["goog", "goog sign-in didn't finish"],
   ["denied", "you aren't allowed here"],
 ]);
 
+function initialMessage(params: URLSearchParams): StatusMessage | undefined {
+  const error = errors.get(params.get("error") ?? "");
+  if (error) {
+    return errorStatus(error);
+  }
+  return params.has("signed_out") ? successStatus("signed out") : undefined;
+}
+
 export default function SignIn() {
-  const params = new URLSearchParams(window.location.search);
   const [message, setMessage] = createSignal(
-    errors.get(params.get("error") ?? "") ?? (params.has("signed_out") ? "signed out" : ""),
+    initialMessage(new URLSearchParams(window.location.search)),
   );
 
   reloadOnRestore();
@@ -21,7 +29,7 @@ export default function SignIn() {
           window.location.replace("/");
         }
       } catch {
-        setMessage("couldn't load your session");
+        setMessage(errorStatus("couldn't load your session"));
       }
     })();
   });
@@ -29,7 +37,7 @@ export default function SignIn() {
   return (
     <>
       <h1>sign in</h1>
-      <p role="status">{message()}</p>
+      <Status message={message()} />
       <div
         style={{
           display: "flex",
@@ -38,7 +46,11 @@ export default function SignIn() {
           gap: "4px",
         }}
       >
-        <form action="/account/sign-in/goog" method="post">
+        <form
+          action="/account/sign-in/goog"
+          method="post"
+          onSubmit={() => setMessage(progressStatus("signing in with goog..."))}
+        >
           <button type="submit">sign in with goog</button>
         </form>
         {/* TODO: passkey and email OTP sign-in */}

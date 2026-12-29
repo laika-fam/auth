@@ -1,28 +1,29 @@
 import { createSignal, Show } from "solid-js";
 
 import { postAccount } from "../scripts/account";
+import Status, { errorStatus, progressStatus, type StatusMessage, successStatus } from "./Status";
 
 export default function Register() {
   const insideOauth = new URLSearchParams(window.location.search).has("state");
   const [email, setEmail] = createSignal("");
   const [pending, setPending] = createSignal(false);
-  const [message, setMessage] = createSignal(
-    insideOauth ? "this can't be done from inside an oauth flow" : "",
+  const [message, setMessage] = createSignal<StatusMessage | undefined>(
+    insideOauth ? errorStatus("this can't be done from inside an oauth flow") : undefined,
   );
 
   const register = async () => {
     const trimmed = email().trim();
     setEmail(trimmed);
     setPending(true);
-    setMessage("");
+    setMessage(progressStatus("registering..."));
     try {
       const result = await postAccount(
         "/account/register",
         new URLSearchParams({ email: trimmed }),
       );
-      setMessage(result.message);
+      setMessage(result.ok ? successStatus(result.message) : errorStatus(result.message));
     } catch {
-      setMessage("something went wrong");
+      setMessage(errorStatus("something went wrong"));
     } finally {
       setPending(false);
     }
@@ -59,7 +60,7 @@ export default function Register() {
           </button>
         </form>
       </Show>
-      <p role="status">{message()}</p>
+      <Status message={message()} />
       already have an account? <a href="/sign-in">sign in</a>
     </>
   );

@@ -5,6 +5,19 @@
   font-style: normal;
 }
 
+.status-error {
+  color: light-dark(#c00, #ff6b6b);
+}
+
+.status-success {
+  color: light-dark(#080, #5fd35f);
+}
+
+/* plain yellow is unreadable on a light background */
+.status-progress {
+  color: light-dark(#a07800, #ffe14d);
+}
+
 .astro-code {
   padding: 8px;
   border-radius: 8px;
