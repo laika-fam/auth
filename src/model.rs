@@ -35,17 +35,9 @@ where
     }
 }
 
-pub(crate) trait WithStatusCode<T> {
-    fn with_status_code(self, code: StatusCode) -> Result<T>;
-}
-
-impl<T, E> WithStatusCode<T> for core::result::Result<T, E>
-where
-    E: Into<anyhow::Error>,
-{
-    #[inline]
-    fn with_status_code(self, code: StatusCode) -> Result<T> {
-        self.map_err(|err| AnyhowBridge(Box::new((err.into(), code))))
+impl AnyhowBridge {
+    pub(crate) fn with_status_code(err: anyhow::Error, code: StatusCode) -> Self {
+        Self(Box::new((err, code)))
     }
 }
 

@@ -7,13 +7,14 @@ use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
 use crate::endpoints::found_redirect;
 use crate::endpoints::redirect_error;
+use crate::model::AnyhowBridge;
 use crate::model::AuthCode;
+use crate::model::BackingOauthState;
 use crate::model::GoogleGrantInsert;
 use crate::model::SESSION_COOKIE_NAME;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
 use crate::model::UserId;
-use crate::model::WithStatusCode as _;
 use anyhow::Context as _;
 use axum::extract::OriginalUri;
 use axum::extract::Query;
@@ -379,13 +380,109 @@ pub(crate) enum GoogResponse {
     },
 }
 
+const STANDALONE_GOOG_FAILED: &str = "/sign-in?error=goog";
+
+// the sign-in attempt a callback belongs to, and where its outcome is reported
+#[derive(Clone)]
+enum CallbackFlow {
+    Standalone { reconsent_for: Option<Arc<str>> },
+    Oauth(BackingOauthState),
+}
+
+impl CallbackFlow {
+    async fn peek(state: &AppState, id: &uuid::Uuid) -> Option<Self> {
+        if let Some(reconsent_for) = state.standalone_goog_states.get(id).await {
+            return Some(Self::Standalone { reconsent_for });
+        }
+        state.backing_oauth_states.get(id).await.map(Self::Oauth)
+    }
+
+    // None if another request consumed it first
+    async fn consume(&self, state: &AppState, id: &uuid::Uuid) -> Option<Self> {
+        match self {
+            Self::Standalone { .. } => state
+                .standalone_goog_states
+                .remove(id)
+                .await
+                .map(|reconsent_for| Self::Standalone { reconsent_for }),
+            Self::Oauth(_) => state.backing_oauth_states.remove(id).await.map(Self::Oauth),
+        }
+    }
+
+    fn reconsent_for(&self) -> Option<&str> {
+        match self {
+            Self::Standalone { reconsent_for } => reconsent_for.as_deref(),
+            Self::Oauth(backing_state) => backing_state.reconsent_for.as_deref(),
+        }
+    }
+
+    fn reject(
+        &self,
+        error: &str,
+        description: Option<&str>,
+        standalone_page: &'static str,
+    ) -> anyhow::Result<Response<axum::body::Body>> {
+        match self {
+            Self::Standalone { .. } => found_redirect(standalone_page),
+            Self::Oauth(backing_state) => redirect_error(
+                Cow::Borrowed(&backing_state.redirect_uri),
+                error,
+                description,
+                backing_state.state.as_deref(),
+            ),
+        }
+    }
+}
+
 #[axum_macros::debug_handler]
 pub(super) async fn get(
     State(state): State<AppState>,
     cookies: tower_cookies::Cookies,
     Query(query): Query<GoogResponse>,
     OriginalUri(uri): OriginalUri,
-) -> crate::Result<Response<axum::body::Body>> {
+) -> Response<axum::body::Body> {
+    let query_state = match &query {
+        GoogResponse::Ok { state, .. } => Some(*state),
+        GoogResponse::Error { state, .. } => *state,
+    };
+    // only peek, so this handler knows where to report an internal error
+    let flow = match &query_state {
+        Some(id) => CallbackFlow::peek(&state, id).await,
+        None => None,
+    };
+
+    match finish_callback(&state, &cookies, query, &uri, flow.clone()).await {
+        Ok(response) => response,
+        Err(err) => {
+            eprintln!("goog callback: {err:#}");
+            let message = "goog sign-in failed";
+            flow.and_then(|flow| {
+                flow.reject("server_error", Some(message), STANDALONE_GOOG_FAILED)
+                    .ok()
+            })
+            .unwrap_or_else(|| redirect_error_response(StatusCode::INTERNAL_SERVER_ERROR, message))
+        }
+    }
+}
+
+fn invalid_state() -> Response<axum::body::Body> {
+    use axum::response::IntoResponse as _;
+    AnyhowBridge::with_status_code(
+        anyhow::anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER),
+        StatusCode::BAD_REQUEST,
+    )
+    .into_response()
+}
+
+async fn finish_callback(
+    state: &AppState,
+    cookies: &tower_cookies::Cookies,
+    query: GoogResponse,
+    uri: &axum::http::Uri,
+    flow: Option<CallbackFlow>,
+) -> anyhow::Result<Response<axum::body::Body>> {
+    let standalone = matches!(flow, Some(CallbackFlow::Standalone { .. }));
+
     let (query_code, query_state) = match query {
         GoogResponse::Ok { code, state } => (code, state),
         GoogResponse::Error {
@@ -393,44 +490,37 @@ pub(super) async fn get(
             error_description,
             state: query_state,
         } => {
-            if let Some(query_state) = query_state
-                && state.standalone_goog_states.contains_key(&query_state)
-            {
-                if take_standalone_cookie(&state, &cookies, query_state) {
-                    state.standalone_goog_states.invalidate(&query_state).await;
-                    return Ok(found_redirect("/sign-in?error=goog")?);
-                }
-                return Err(anyhow::anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER))
-                    .with_status_code(StatusCode::BAD_REQUEST);
+            let (Some(query_state), Some(flow)) = (query_state, flow) else {
+                return Ok(redirect_error_response(
+                    StatusCode::BAD_REQUEST,
+                    &format!("google oauth died: {error}"),
+                ));
+            };
+            if standalone && !take_standalone_cookie(state, cookies, query_state) {
+                return Ok(invalid_state());
             }
-
-            if let Some(query_state) = query_state
-                && let Some(backing_state) = state.backing_oauth_states.remove(&query_state).await
-            {
-                return Ok(redirect_error(
-                    Cow::Borrowed(&backing_state.redirect_uri),
-                    &error,
-                    error_description.as_deref(),
-                    backing_state.state.as_deref(),
-                )?);
-            }
-            return Ok(redirect_error_response(
-                StatusCode::BAD_REQUEST,
-                &format!("google oauth died: {error}"),
-            ));
+            flow.consume(state, &query_state).await;
+            return flow.reject(&error, error_description.as_deref(), STANDALONE_GOOG_FAILED);
         }
     };
 
-    let standalone = state.standalone_goog_states.contains_key(&query_state);
-    if standalone && !take_standalone_cookie(&state, &cookies, query_state) {
-        return Err(anyhow::anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER))
-            .with_status_code(StatusCode::BAD_REQUEST);
+    let Some(flow) = flow else {
+        return Ok(invalid_state());
+    };
+    if standalone {
+        if !take_standalone_cookie(state, cookies, query_state) {
+            return Ok(invalid_state());
+        }
+        // the cookie is gone now, so this attempt is spent either way
+        if flow.consume(state, &query_state).await.is_none() {
+            return Ok(invalid_state());
+        }
     }
 
     let got_tokens_at = chrono::Utc::now();
 
     // https://developers.google.com/identity/openid-connect/openid-connect#exchangecode
-    let tokens = match state
+    let tokens = state
         .http
         .post("https://oauth2.googleapis.com/token")
         .form(&[
@@ -438,183 +528,118 @@ pub(super) async fn get(
             ("code", &*query_code),
             ("client_id", &state.google_client_id),
             ("client_secret", &state.google_client_secret),
-            ("redirect_uri", &redirect_url_from_goog(&state)),
+            ("redirect_uri", &redirect_url_from_goog(state)),
             ("grant_type", "authorization_code"),
         ])
         .send()
         .await
-    {
-        Ok(response) if let Ok(_) = response.error_for_status_ref() => {
-            response.json::<GoogleExchangeResponse>().await.ok()
-        }
-        _ => None,
-    };
-
-    if standalone {
-        let consent_for = state
-            .standalone_goog_states
-            .remove(&query_state)
-            .await
-            .context(EXTREMELY_LOUD_INCORRECT_BUZZER)
-            .with_status_code(StatusCode::BAD_REQUEST)?;
-
-        let Some(tokens) = tokens else {
-            return Ok(found_redirect("/sign-in?error=goog")?);
-        };
-        let Ok(userinfo) = fetch_userinfo(&state.http, &tokens.access_token).await else {
-            return Ok(found_redirect("/sign-in?error=goog")?);
-        };
-        if consent_for.as_ref().is_some_and(|id| *id != userinfo.id) {
-            return Ok(found_redirect("/sign-in?error=goog")?);
-        }
-
-        let mut db = state.db_pool.get().await.context("acquire db")?;
-        if !userinfo.verified_email || !standalone_email_allowed(&mut db, &userinfo.email).await? {
-            return Ok(found_redirect("/sign-in?error=denied")?);
-        }
-        let user_id = find_or_create_user(&mut db, &userinfo.email).await?;
-
-        match ensure_grant(
-            &state,
-            db,
-            user_id.0,
-            tokens.refresh_token.as_deref(),
-            tokens.scope.as_deref(),
-        )
+        .and_then(reqwest::Response::error_for_status)
+        .context("goog token exchange failed")?
+        .json::<GoogleExchangeResponse>()
         .await
-        {
-            Ok(true) => {}
-            Ok(false) if consent_for.is_none() => {
-                let retry_id = uuid::Uuid::new_v4();
-                let url = goog_authorize_url(&state, retry_id, Some(&userinfo.id))?;
-                state
-                    .standalone_goog_states
-                    .insert(retry_id, Some(userinfo.id))
-                    .await;
-                cookies.add(standalone_goog_cookie(
-                    &state,
-                    SimpleUuidBuf::from(retry_id).as_ref().to_owned(),
-                ));
-                return Ok(found_redirect(String::from(url))?);
-            }
-            Ok(false) | Err(_) => return Ok(found_redirect("/sign-in?error=goog")?),
-        }
-
-        start_session(
-            &state,
-            &cookies,
-            &uri,
-            user_id,
-            userinfo,
-            tokens,
-            got_tokens_at,
-            Arc::from(GOOG_SCOPE),
-        )
-        .await?;
-        return Ok(found_redirect("/")?);
-    }
+        .context("parse goog token exchange")?;
 
     // don't reorder this earlier; make sure google agrees this is valid
     // before we destroy our own data
-    let Some(tokens) = tokens else {
-        if let Some(backing_state) = state.backing_oauth_states.get(&query_state).await {
-            return Ok(redirect_error(
-                Cow::Borrowed(&backing_state.redirect_uri),
-                "server_error",
-                Some("goog token exchange failed"),
-                backing_state.state.as_deref(),
-            )?);
-        }
-        return Err(anyhow::anyhow!("goog token exchange failed"))
-            .with_status_code(StatusCode::BAD_REQUEST);
-    };
-
-    let mut backing_state = state
-        .backing_oauth_states
-        .remove(&query_state)
-        .await
-        .context(EXTREMELY_LOUD_INCORRECT_BUZZER)
-        .with_status_code(StatusCode::BAD_REQUEST)?;
+    if !standalone && flow.consume(state, &query_state).await.is_none() {
+        return Ok(invalid_state());
+    }
 
     // surely the token has not expired already?
-    let Ok(userinfo) = fetch_userinfo(&state.http, &tokens.access_token).await else {
-        return Ok(redirect_error(
-            Cow::Borrowed(&backing_state.redirect_uri),
-            "server_error",
-            Some("goog userinfo lookup failed"),
-            backing_state.state.as_deref(),
-        )?);
-    };
+    let userinfo = fetch_userinfo(&state.http, &tokens.access_token)
+        .await
+        .context("goog userinfo lookup failed")?;
 
-    if backing_state
-        .reconsent_for
-        .as_ref()
-        .is_some_and(|id| *id != userinfo.id)
-    {
-        return Ok(redirect_error(
-            Cow::Borrowed(&backing_state.redirect_uri),
+    let reconsent_for = flow.reconsent_for();
+    if reconsent_for.is_some_and(|id| *id != *userinfo.id) {
+        return flow.reject(
             "access_denied",
             Some("goog account changed during consent"),
-            backing_state.state.as_deref(),
-        )?);
+            STANDALONE_GOOG_FAILED,
+        );
     }
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
     // goog sign-in creates its account on demand, keyed by this email
-    if !userinfo.verified_email
-        || !oauth_email_allowed(&mut db, &backing_state.client_id, &userinfo.email).await?
-    {
-        return Ok(redirect_error(
-            Cow::Borrowed(&backing_state.redirect_uri),
+    let allowed = userinfo.verified_email
+        && match &flow {
+            CallbackFlow::Standalone { .. } => {
+                standalone_email_allowed(&mut db, &userinfo.email).await?
+            }
+            CallbackFlow::Oauth(backing_state) => {
+                oauth_email_allowed(&mut db, &backing_state.client_id, &userinfo.email).await?
+            }
+        };
+    if !allowed {
+        return flow.reject(
             "access_denied",
             Some("you aren't allowed here"),
-            backing_state.state.as_deref(),
-        )?);
+            "/sign-in?error=denied",
+        );
     }
     let user_id = find_or_create_user(&mut db, &userinfo.email).await?;
 
-    match ensure_grant(
-        &state,
+    if !ensure_grant(
+        state,
         db,
         user_id.0,
         tokens.refresh_token.as_deref(),
         tokens.scope.as_deref(),
     )
     .await
+    .context("ensure goog grant")?
     {
-        Ok(true) => {}
-        Ok(false) if backing_state.reconsent_for.is_none() => {
-            let retry_id = uuid::Uuid::new_v4();
-            let url = goog_authorize_url(&state, retry_id, Some(&userinfo.id))?;
-            backing_state.reconsent_for = Some(userinfo.id);
-            state
-                .backing_oauth_states
-                .insert(retry_id, backing_state)
-                .await;
-            return Ok(found_redirect(String::from(url))?);
+        if reconsent_for.is_some() {
+            return flow.reject(
+                "access_denied",
+                Some("goog access was not granted"),
+                STANDALONE_GOOG_FAILED,
+            );
         }
-        Ok(false) | Err(_) => {
-            return Ok(redirect_error(
-                Cow::Borrowed(&backing_state.redirect_uri),
-                "server_error",
-                Some("goog refresh token unavailable"),
-                backing_state.state.as_deref(),
-            )?);
+        let retry_id = uuid::Uuid::new_v4();
+        let url = goog_authorize_url(state, retry_id, Some(&userinfo.id))?;
+        match flow {
+            CallbackFlow::Standalone { .. } => {
+                state
+                    .standalone_goog_states
+                    .insert(retry_id, Some(userinfo.id))
+                    .await;
+                cookies.add(standalone_goog_cookie(
+                    state,
+                    SimpleUuidBuf::from(retry_id).as_ref().to_owned(),
+                ));
+            }
+            CallbackFlow::Oauth(mut backing_state) => {
+                backing_state.reconsent_for = Some(userinfo.id);
+                state
+                    .backing_oauth_states
+                    .insert(retry_id, backing_state)
+                    .await;
+            }
         }
+        return found_redirect(String::from(url));
     }
 
+    let scope = match &flow {
+        CallbackFlow::Standalone { .. } => Arc::from(GOOG_SCOPE),
+        CallbackFlow::Oauth(backing_state) => backing_state.scope.clone(),
+    };
     let session = start_session(
-        &state,
-        &cookies,
-        &uri,
+        state,
+        cookies,
+        uri,
         user_id,
         userinfo,
         tokens,
         got_tokens_at,
-        backing_state.scope,
+        scope,
     )
     .await?;
+
+    let CallbackFlow::Oauth(backing_state) = flow else {
+        return found_redirect("/");
+    };
 
     let auth_code_id = uuid::Uuid::new_v4();
     state
@@ -639,7 +664,7 @@ pub(super) async fn get(
             query_pairs.append_pair("state", &passed_state);
         }
     }
-    Ok(found_redirect(String::from(redirect_url))?)
+    found_redirect(String::from(redirect_url))
 }
 
 fn redirect_error_response(status: StatusCode, message: &str) -> Response<axum::body::Body> {
