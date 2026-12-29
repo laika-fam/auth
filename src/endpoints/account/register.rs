@@ -3,7 +3,6 @@ use crate::db::schema::passkey_whitelist;
 use crate::endpoints::CloudflareResponse;
 use crate::endpoints::account::SameOrigin;
 use crate::endpoints::account::message;
-use crate::endpoints::account::oauth_state_rejected;
 use crate::endpoints::account::register::AddEmailResult::AlreadyVerified;
 use anyhow::Context as _;
 use anyhow::bail;
@@ -74,8 +73,6 @@ async fn cloudflare_add_email(
 #[derive(Debug, Deserialize)]
 pub(super) struct RegisterForm {
     email: String,
-    // actually don't want this
-    state: Option<String>,
 }
 
 fn not_finished() -> Response {
@@ -93,10 +90,6 @@ pub(super) async fn post(
     _same_origin: SameOrigin,
     Form(form): Form<RegisterForm>,
 ) -> crate::Result<Response> {
-    if form.state.is_some() {
-        return Ok(oauth_state_rejected());
-    }
-
     let email = form.email.trim();
     if email.len() > 90 {
         return Ok(message(
