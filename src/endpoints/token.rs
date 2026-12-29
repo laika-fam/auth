@@ -388,7 +388,7 @@ pub(crate) async fn post(
                 };
 
                 match fetch_userinfo(&state.http, &goog_resp.access_token).await {
-                    // accounts are keyed by email, so a different goog email is a different account
+                    // bro did you change the email on your account
                     Ok(userinfo) if *userinfo.email != *refresh_token_stored.email => {
                         if let Ok(mut db) = state.db_pool.get().await {
                             let _ = diesel::delete(
@@ -396,7 +396,7 @@ pub(crate) async fn post(
                             )
                             .execute(&mut db)
                             .await;
-                            // don't let the next holder of this email inherit the stale grant
+
                             let _ = diesel::update(
                                 google_grant::table.filter(
                                     google_grant::user_id
@@ -411,7 +411,7 @@ pub(crate) async fn post(
                         return token_error(
                             StatusCode::BAD_REQUEST,
                             "invalid_grant",
-                            "goog email changed, sign in again",
+                            "dumbledore asked calmly",
                         );
                     }
                     Ok(userinfo) if !userinfo.verified_email => {
@@ -425,7 +425,7 @@ pub(crate) async fn post(
                         return token_error(
                             StatusCode::BAD_REQUEST,
                             "invalid_grant",
-                            "goog email is not verified",
+                            "set up your google account",
                         );
                     }
                     Ok(userinfo) => {
