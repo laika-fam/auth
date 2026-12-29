@@ -1,3 +1,5 @@
+//! login independent of OIDC (but can share sessions)
+
 mod register;
 
 use crate::AppState;
