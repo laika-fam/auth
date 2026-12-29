@@ -1,3 +1,4 @@
+#[expect(unnameable_types, reason = "leave diesel codegen alone")]
 pub mod schema;
 
 use crate::model::UserId;

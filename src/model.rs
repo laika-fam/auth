@@ -32,12 +32,6 @@ where
     }
 }
 
-impl AnyhowBridge {
-    pub(crate) fn with_status_code(err: anyhow::Error, code: StatusCode) -> Self {
-        Self(Box::new((err, code)))
-    }
-}
-
 impl axum::response::IntoResponse for AnyhowBridge {
     #[inline]
     fn into_response(self) -> axum::response::Response {

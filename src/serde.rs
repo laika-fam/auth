@@ -24,6 +24,8 @@ pub(crate) mod option_non_nil_uuid_simple {
 }
 
 pub(crate) mod time_timestamp_seconds {
+    #![allow(dead_code, reason = "can't hurt to have both if only one is used")]
+
     use serde::Deserialize as _;
 
     pub fn serialize<S>(ts: &time::Timestamp, serializer: S) -> Result<S::Ok, S::Error>
@@ -42,13 +44,19 @@ pub(crate) mod time_timestamp_seconds {
 }
 
 pub(crate) mod time_timestamp_seconds_opt {
+    #![allow(dead_code, reason = "can't hurt to have both if only one is used")]
+
     use serde::Deserialize as _;
 
+    #[expect(
+        clippy::ref_option,
+        reason = "this is how serde works, idiom doesn't matter"
+    )]
     pub fn serialize<S>(ts: &Option<time::Timestamp>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
     {
-        serde::Serialize::serialize(&ts.map(|ts| ts.as_seconds()), serializer)
+        serde::Serialize::serialize(&ts.map(time::Timestamp::as_seconds), serializer)
     }
 
     pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<time::Timestamp>, D::Error>

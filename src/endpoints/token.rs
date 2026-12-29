@@ -303,7 +303,7 @@ pub(crate) async fn post(
                 expires_in: state.access_token_ttl.as_secs(),
                 scope: &auth_code.session.scope,
                 google_access_token: auth_code.session.google_access_token.as_deref(),
-                google_token_expiry: auth_code.session.google_token_expiry.map(|dt| dt.into()),
+                google_token_expiry: auth_code.session.google_token_expiry.map(Into::into),
             })
             .into_response();
 
@@ -567,7 +567,7 @@ pub(crate) async fn post(
                 expires_in: state.access_token_ttl.as_secs(),
                 scope: &refresh_token_stored.scope,
                 google_access_token: new_google_access_token.as_deref(),
-                google_token_expiry: new_google_token_expiry.map(|dt| dt.into()),
+                google_token_expiry: new_google_token_expiry.map(Into::into),
             })
             .into_response();
 
