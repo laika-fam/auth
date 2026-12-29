@@ -17,7 +17,7 @@ export default function Register() {
     setMessage("");
     try {
       const result = await postAccount(
-        "/account/api/register",
+        "/account/register",
         new URLSearchParams({ email: trimmed }),
       );
       setMessage(result.message);
@@ -60,7 +60,7 @@ export default function Register() {
         </form>
       </Show>
       <p role="status">{message()}</p>
-      <a href="/account/signin/">already have an account? sign in</a>
+      <a href="/signin/">already have an account? sign in</a>
     </>
   );
 }

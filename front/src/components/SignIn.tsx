@@ -16,7 +16,7 @@ export default function SignIn() {
   const skipIfSignedIn = async () => {
     try {
       if (await currentSession()) {
-        window.location.replace("/account/");
+        window.location.replace("/");
       }
     } catch {
       setMessage("couldn't load your session");
@@ -40,7 +40,7 @@ export default function SignIn() {
           gap: "4px",
         }}
       >
-        <form action="/account/api/goog" method="post">
+        <form action="/account/goog" method="post">
           <button type="submit">sign in with goog</button>
         </form>
         {/* TODO: passkey and email OTP sign-in */}
@@ -50,7 +50,7 @@ export default function SignIn() {
         <button type="button" disabled>
           sign in with email OTP (coming soon)
         </button>
-        <a href="/account/register/">register an email</a>
+        <a href="/register/">register an email</a>
       </div>
     </>
   );

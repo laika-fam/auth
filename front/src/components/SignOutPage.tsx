@@ -5,7 +5,7 @@ export default function SignOutPage() {
     <>
       <h1>sign out</h1>
       <SignOut />
-      <a href="/account/">back to account</a>
+      <a href="/">back to account</a>
     </>
   );
 }

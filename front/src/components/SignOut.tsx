@@ -15,7 +15,7 @@ export default function SignOut() {
     try {
       const current = await currentSession();
       if (!current) {
-        window.location.replace("/account/signin/");
+        window.location.replace("/signin/");
         return;
       }
       setSession(current);
@@ -28,7 +28,7 @@ export default function SignOut() {
     try {
       const result = await postAccount("/logout");
       if (result.ok) {
-        window.location.replace("/account/signin/?signed_out=1");
+        window.location.replace("/signin/?signed_out=1");
         return;
       }
       setMessage(result.message);

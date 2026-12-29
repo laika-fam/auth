@@ -4,7 +4,7 @@ export default function ChooseSignIn() {
 
   return (
     <div style={{ display: "flex", "flex-direction": "column" }}>
-      <form action="/login/choice/goog" method="post">
+      <form action="/oidc/choice/goog" method="post">
         <input type="hidden" name="state" value={state} />
         <label style={fit}>
           <button type="submit">sign in with goog</button>

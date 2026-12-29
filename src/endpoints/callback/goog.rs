@@ -217,7 +217,7 @@ pub(super) async fn get(
             {
                 if take_standalone_cookie(&state, &cookies, query_state) {
                     state.standalone_goog_states.invalidate(&query_state).await;
-                    return Ok(found_redirect("/account/signin/?error=goog")?);
+                    return Ok(found_redirect("/signin/?error=goog")?);
                 }
                 return Err(anyhow::anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER))
                     .with_status_code(StatusCode::BAD_REQUEST);
@@ -278,15 +278,15 @@ pub(super) async fn get(
             .with_status_code(StatusCode::BAD_REQUEST)?;
 
         let Some(tokens) = tokens else {
-            return Ok(found_redirect("/account/signin/?error=goog")?);
+            return Ok(found_redirect("/signin/?error=goog")?);
         };
         let Ok(userinfo) = fetch_userinfo(&state.http, &tokens.access_token).await else {
-            return Ok(found_redirect("/account/signin/?error=goog")?);
+            return Ok(found_redirect("/signin/?error=goog")?);
         };
 
         let mut db = state.db_pool.get().await.context("acquire db")?;
         if !standalone_email_allowed(&mut db, &userinfo.email).await? {
-            return Ok(found_redirect("/account/signin/?error=denied")?);
+            return Ok(found_redirect("/signin/?error=denied")?);
         }
         drop(db);
 
@@ -300,7 +300,7 @@ pub(super) async fn get(
             Arc::from(STANDALONE_SCOPE),
         )
         .await?;
-        return Ok(found_redirect("/account/")?);
+        return Ok(found_redirect("/")?);
     }
 
     // don't reorder this earlier; make sure google agrees this is valid

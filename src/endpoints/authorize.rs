@@ -293,7 +293,7 @@ pub(crate) async fn get(
     };
 
     Ok(found_redirect(format!(
-        "/login/choose?state={}",
+        "/oidc/choose?state={}",
         state_id.simple()
     ))?)
 }

@@ -171,11 +171,12 @@ async fn main() {
                 .route("/jwks.json", get(jwks::get))
                 .route("/authorize", get(authorize::get))
                 .route("/token", post(token::post))
-                .route("/userinfo", get(userinfo::get)),
+                .route("/userinfo", get(userinfo::get))
+                // no fallback here, so /oidc/choose reaches the static files below
+                .merge(login::router()),
         )
         .nest("/oauth/cb", callback::router())
-        .nest("/login", login::router())
-        .nest("/account/api", account::router())
+        .nest("/account", account::router())
         .route("/logout", post(logout::post))
         .fallback_service(
             tower_http::services::ServeDir::new("./front-build")

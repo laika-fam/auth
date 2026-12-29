@@ -6,7 +6,7 @@ export interface AccountSession {
 }
 
 export async function currentSession(): Promise<AccountSession | undefined> {
-  const response = await fetch("/account/api/session", { cache: "no-store" });
+  const response = await fetch("/account/session", { cache: "no-store" });
   if (response.status === 401) {
     return undefined;
   }
