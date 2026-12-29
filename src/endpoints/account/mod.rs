@@ -105,7 +105,7 @@ async fn get_session(State(state): State<AppState>, cookies: tower_cookies::Cook
 }
 
 #[axum_macros::debug_handler]
-async fn post_goog(
+async fn signin_goog(
     State(state): State<AppState>,
     _same_origin: SameOrigin,
     cookies: tower_cookies::Cookies,
@@ -127,6 +127,6 @@ async fn post_goog(
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/session", get(get_session))
-        .route("/goog", post(post_goog))
+        .route("/signin/goog", post(signin_goog))
         .route("/register", post(register::post))
 }

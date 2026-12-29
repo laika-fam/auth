@@ -38,7 +38,7 @@ export default function SignIn() {
           gap: "4px",
         }}
       >
-        <form action="/account/goog" method="post">
+        <form action="/account/signin/goog" method="post">
           <button type="submit">sign in with goog</button>
         </form>
         {/* TODO: passkey and email OTP sign-in */}
