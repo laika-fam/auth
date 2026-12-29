@@ -232,11 +232,11 @@ async fn ensure_grant(
     issued_scope: Option<&str>,
 ) -> anyhow::Result<bool> {
     if let Some(refresh_token) = issued_token {
-        // an omitted scope means the requested scopes were granted
         let scope = normalize_scope(issued_scope.unwrap_or(GOOG_SCOPE));
         if !covers_goog_scope(&scope) {
             return Ok(false);
         }
+
         diesel::insert_into(google_grant::table)
             .values(GoogleGrantInsert {
                 user_id,
@@ -270,7 +270,7 @@ async fn ensure_grant(
 
     let Some(refreshed) = refresh_stored_grant(state, user_id, &refresh_token)
         .await
-        // don't get more more tokens; goog might kill old ones
+        // don't get more tokens; goog might kill old ones
         .context("goog refresh token could not be renewed")?
     else {
         return Ok(false);
