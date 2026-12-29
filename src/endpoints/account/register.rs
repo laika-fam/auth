@@ -34,5 +34,5 @@ pub(super) async fn post(
     }
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
-    // if no associated user, send confirmation email
+    todo!("if no associated user, send confirmation email")
 }
