@@ -1,4 +1,5 @@
-use crate::{AppState, DbConnection};
+use crate::AppState;
+use crate::DbConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::google_grant;
 use crate::endpoints::authorize::oauth_email_allowed;
@@ -131,18 +132,6 @@ pub(crate) struct GoogleRefreshResponse {
     pub scope: Option<Box<str>>,
 }
 
-fn is_invalid_grant(status: StatusCode, body: &[u8]) -> bool {
-    #[derive(Debug, Deserialize)]
-    struct GoogleError {
-        error: Box<str>,
-    }
-
-    status.is_client_error()
-        && serde_json::from_slice::<GoogleError>(body)
-            .is_ok_and(|body| &*body.error == "invalid_grant")
-}
-
-// None means google says this refresh token is dead
 async fn refresh_grant(
     state: &AppState,
     refresh_token: &str,
@@ -168,17 +157,23 @@ async fn refresh_grant(
             .context("parse goog refresh response")?;
         return Ok(Some(refreshed));
     }
-    let body = response
-        .bytes()
-        .await
-        .with_context(|| format!("read goog refresh error response ({status})"))?;
-    if is_invalid_grant(status, &body) {
+
+    #[derive(Debug, Deserialize)]
+    struct GoogleError {
+        error: Box<str>,
+    }
+    if status.is_client_error()
+        && response
+            .json::<GoogleError>()
+            .await
+            .is_ok_and(|body| &*body.error == "invalid_grant")
+    {
         return Ok(None);
     }
+
     anyhow::bail!("goog refresh request failed with status {status}")
 }
 
-// refreshes and, only when google rejects the grant, clears the stored token
 pub(crate) async fn refresh_stored_grant(
     state: &AppState,
     user_id: &str,
@@ -202,9 +197,8 @@ pub(crate) async fn refresh_stored_grant(
     Ok(refreshed)
 }
 
-// google answers with its long-form scope names
-fn normalize_scope(scope: &str) -> String {
-    let mut scopes = scope
+fn normalize_scopes(scopes: &str) -> String {
+    let mut scopes = scopes
         .split(' ')
         .filter(|s| !s.is_empty())
         .map(|s| match s {
@@ -232,7 +226,7 @@ async fn ensure_grant(
     issued_scope: Option<&str>,
 ) -> anyhow::Result<bool> {
     if let Some(refresh_token) = issued_token {
-        let scope = normalize_scope(issued_scope.unwrap_or(GOOG_SCOPE));
+        let scope = normalize_scopes(issued_scope.unwrap_or(GOOG_SCOPE));
         if !covers_goog_scope(&scope) {
             return Ok(false);
         }
@@ -271,13 +265,13 @@ async fn ensure_grant(
     let Some(refreshed) = refresh_stored_grant(state, user_id, &refresh_token)
         .await
         // don't get more tokens; goog might kill old ones
-        .context("goog refresh token could not be renewed")?
+        .context("goog get new refresh token")?
     else {
         return Ok(false);
     };
 
-    let Some(granted) = refreshed.scope.as_deref().map(normalize_scope) else {
-        return Ok(covers_goog_scope(&normalize_scope(&stored_scope)));
+    let Some(granted) = refreshed.scope.as_deref().map(normalize_scopes) else {
+        return Ok(covers_goog_scope(&normalize_scopes(&stored_scope)));
     };
     if granted != stored_scope {
         let mut db = state.db_pool.get().await.context("acquire db")?;
@@ -301,7 +295,6 @@ async fn ensure_grant(
 struct GoogleExchangeResponse {
     access_token: Arc<str>,
     expires_in: u64,
-    // usually absent after the first authorization unless consent was forced
     refresh_token: Option<Box<str>>,
     // we don't yet deal with time-based access
     // https://developers.google.com/identity/protocols/oauth2/web-server#time-based-access
@@ -373,7 +366,7 @@ async fn start_session(
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
-pub(crate) enum GoogQuery {
+pub(crate) enum GoogResponse {
     Error {
         error: Box<str>,
         error_description: Option<Box<str>>,
@@ -389,12 +382,12 @@ pub(crate) enum GoogQuery {
 pub(super) async fn get(
     State(state): State<AppState>,
     cookies: tower_cookies::Cookies,
-    Query(query): Query<GoogQuery>,
+    Query(query): Query<GoogResponse>,
     OriginalUri(uri): OriginalUri,
 ) -> crate::Result<Response<axum::body::Body>> {
     let (query_code, query_state) = match query {
-        GoogQuery::Ok { code, state } => (code, state),
-        GoogQuery::Error {
+        GoogResponse::Ok { code, state } => (code, state),
+        GoogResponse::Error {
             error,
             error_description,
             state: query_state,
