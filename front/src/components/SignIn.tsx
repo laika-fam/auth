@@ -29,7 +29,7 @@ export default function SignIn() {
           window.location.replace("/");
         }
       } catch {
-        setMessage(errorStatus("couldn't load your session"));
+        setMessage(errorStatus("couldn't load session"));
       }
     })();
   });
@@ -49,7 +49,7 @@ export default function SignIn() {
         <form
           action="/account/sign-in/goog"
           method="post"
-          onSubmit={() => setMessage(progressStatus("signing in with goog..."))}
+          onSubmit={() => setMessage(progressStatus("going to goog..."))}
         >
           <button type="submit">sign in with goog</button>
         </form>

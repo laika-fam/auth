@@ -18,7 +18,7 @@ export async function currentSession(): Promise<AccountSession | undefined> {
 
 export async function postAccount(path: string, body?: URLSearchParams) {
   const response = await fetch(path, { method: "POST", body });
-  let message = response.ok ? "" : "something went wrong";
+  let message = response.ok ? "" : "something went wrong :(";
   try {
     const data = (await response.json()) as { message?: string };
     message = data.message ?? message;
