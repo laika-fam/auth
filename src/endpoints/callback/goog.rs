@@ -34,8 +34,9 @@ use serde::Deserialize;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-pub(crate) fn redirect_url_from_goog(state: &AppState) -> String {
-    format!("{}/oauth/cb/goog", state.issuer)
+pub(crate) fn redirect_url_from_goog(state: &AppState) -> url::Url {
+    #[expect(clippy::unwrap_used, reason = "valid by inspection")]
+    state.issuer.join("/oauth/cb/goog").unwrap()
 }
 
 // every account shares one grant across clients, so google is always asked for the same scopes
@@ -54,7 +55,7 @@ pub(crate) fn goog_authorize_url(
     {
         let mut query_pairs = url.query_pairs_mut();
         query_pairs.append_pair("client_id", &state.google_client_id);
-        query_pairs.append_pair("redirect_uri", &redirect_url_from_goog(state));
+        query_pairs.append_pair("redirect_uri", redirect_url_from_goog(state).as_str());
         query_pairs.append_pair("response_type", "code");
         query_pairs.append_pair("scope", GOOG_SCOPE);
         query_pairs.append_pair("access_type", "offline");
@@ -568,7 +569,7 @@ async fn finish_callback(
             ("code", &*query_code),
             ("client_id", &state.google_client_id),
             ("client_secret", &state.google_client_secret),
-            ("redirect_uri", &redirect_url_from_goog(state)),
+            ("redirect_uri", redirect_url_from_goog(state).as_str()),
             ("grant_type", "authorization_code"),
         ])
         .send()
