@@ -13,19 +13,17 @@ export default function SignIn() {
     errors.get(params.get("error") ?? "") ?? (params.has("signed_out") ? "signed out" : ""),
   );
 
-  const skipIfSignedIn = async () => {
-    try {
-      if (await currentSession()) {
-        window.location.replace("/");
-      }
-    } catch {
-      setMessage("couldn't load your session");
-    }
-  };
-
   reloadOnRestore();
   onSettled(() => {
-    void skipIfSignedIn();
+    void (async () => {
+      try {
+        if (await currentSession()) {
+          window.location.replace("/");
+        }
+      } catch {
+        setMessage("couldn't load your session");
+      }
+    })();
   });
 
   return (
@@ -50,7 +48,7 @@ export default function SignIn() {
         <button type="button" disabled>
           sign in with email OTP (coming soon)
         </button>
-        <a href="/register/">register an email</a>
+        <a href="/register">register an email</a>
       </div>
     </>
   );
