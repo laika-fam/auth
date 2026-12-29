@@ -7,7 +7,6 @@ use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
 use crate::endpoints::found_redirect;
 use crate::endpoints::redirect_error;
-use crate::model::AnyhowBridge;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
 use crate::model::SESSION_COOKIE_NAME;
@@ -15,6 +14,7 @@ use crate::model::Session;
 use crate::model::SimpleUuidBuf;
 use crate::model::UserId;
 use anyhow::Context as _;
+use axum::Json;
 use axum::extract::OriginalUri;
 use axum::extract::Query;
 use axum::extract::State;
@@ -47,6 +47,7 @@ pub(crate) fn goog_authorize_url(
     state_id: uuid::Uuid,
     want_more_grants_on: Option<&str>,
 ) -> url::Url {
+    #[expect(clippy::expect_used, reason = "stupid if wrong")]
     let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
         .expect("google url is valid");
 
@@ -344,10 +345,6 @@ async fn start_session(
         scope,
         google_access_token: Some(tokens.access_token),
         has_google_grant: true,
-        #[expect(
-            clippy::unwrap_used,
-            reason = "goog tokens do not expire in more than i64::MAX seconds"
-        )]
         google_token_expiry: Some(
             got_tokens_at.add(time::Duration::new(tokens.expires_in.cast_signed(), 0)),
         ),
@@ -458,11 +455,14 @@ fn redirect_error_response(
 
 fn invalid_state(cookies: PrivateCookieJar) -> Response<axum::body::Body> {
     use axum::response::IntoResponse as _;
-    AnyhowBridge::with_status_code(
-        anyhow::anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER),
+    (
         StatusCode::BAD_REQUEST,
+        cookies,
+        Json(serde_json::json!({
+            "message": EXTREMELY_LOUD_INCORRECT_BUZZER,
+        })),
     )
-    .into_response()
+        .into_response()
 }
 
 #[axum_macros::debug_handler]
@@ -491,10 +491,10 @@ pub(super) async fn get(
                     "server_error",
                     Some(message),
                     STANDALONE_GOOG_FAILED_URL,
-                    cookies,
+                    *cookies,
                 ),
                 None => {
-                    redirect_error_response(StatusCode::INTERNAL_SERVER_ERROR, message, cookies)
+                    redirect_error_response(StatusCode::INTERNAL_SERVER_ERROR, message, *cookies)
                 }
             }
         }
@@ -507,7 +507,7 @@ async fn finish_callback(
     query: GoogResponse,
     uri: &OriginalUri,
     flow: Option<CallbackFlow>,
-) -> Result<Response<axum::body::Body>, (anyhow::Error, PrivateCookieJar)> {
+) -> Result<Response<axum::body::Body>, (anyhow::Error, Box<PrivateCookieJar>)> {
     let standalone = matches!(flow, Some(CallbackFlow::Standalone { .. }));
 
     let (query_code, query_state) = match query {
@@ -577,7 +577,7 @@ async fn finish_callback(
         .context("goog token exchange failed")
     {
         Ok(r) => r,
-        Err(e) => return Err((e, cookies)),
+        Err(e) => return Err((e, Box::new(cookies))),
     };
     let tokens = match resp
         .json::<GoogleExchangeResponse>()
@@ -585,7 +585,7 @@ async fn finish_callback(
         .context("parse goog token exchange")
     {
         Ok(t) => t,
-        Err(e) => return Err((e, cookies)),
+        Err(e) => return Err((e, Box::new(cookies))),
     };
 
     // don't reorder this earlier; make sure google agrees this is valid
@@ -600,7 +600,7 @@ async fn finish_callback(
         .context("goog userinfo lookup failed")
     {
         Ok(u) => u,
-        Err(e) => return Err((e, cookies)),
+        Err(e) => return Err((e, Box::new(cookies))),
     };
 
     let reconsent_for = flow.reconsent_for();
@@ -615,7 +615,7 @@ async fn finish_callback(
 
     let mut db = match state.db_pool.get().await.context("acquire db") {
         Ok(d) => d,
-        Err(e) => return Err((e, cookies)),
+        Err(e) => return Err((e, Box::new(cookies))),
     };
 
     let allowed = userinfo.verified_email && {
@@ -628,7 +628,7 @@ async fn finish_callback(
             }
         } {
             Ok(allowed) => allowed,
-            Err(e) => return Err((e, cookies)),
+            Err(e) => return Err((e, Box::new(cookies))),
         }
     };
 
@@ -645,7 +645,7 @@ async fn finish_callback(
     let user_id = match find_or_create_user(&mut db, &userinfo.email, given_name, family_name).await
     {
         Ok(u) => u,
-        Err(e) => return Err((e, cookies)),
+        Err(e) => return Err((e, Box::new(cookies))),
     };
 
     if !match ensure_grant(
@@ -659,7 +659,7 @@ async fn finish_callback(
     .context("ensure goog grant")
     {
         Ok(e) => e,
-        Err(e) => return Err((e, cookies)),
+        Err(e) => return Err((e, Box::new(cookies))),
     } {
         if reconsent_for.is_some() {
             return Ok(flow.reject(
@@ -710,7 +710,7 @@ async fn finish_callback(
     .await;
     let session = match session {
         Ok(s) => s,
-        Err(e) => return Err((e, cookies)),
+        Err(e) => return Err((e, Box::new(cookies))),
     };
 
     let CallbackFlow::Oauth(backing_state) = flow else {
