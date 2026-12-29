@@ -11,7 +11,7 @@ import Status, { errorStatus, progressStatus, type StatusMessage } from "./Statu
 export default function SignOut() {
   const [session, setSession] = createSignal<AccountSession>();
   const [message, setMessage] = createSignal<StatusMessage | undefined>(
-    progressStatus("loading your session..."),
+    progressStatus("checking your session..."),
   );
 
   reloadOnRestore();
