@@ -307,6 +307,7 @@ struct GoogleExchangeResponse {
 )]
 async fn start_session(
     state: &AppState,
+    // mutated
     cookies: &tower_cookies::Cookies,
     uri: &axum::http::Uri,
     user_id: UserId,
