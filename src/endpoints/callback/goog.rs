@@ -396,7 +396,6 @@ impl CallbackFlow {
         state.backing_oauth_states.get(id).await.map(Self::Oauth)
     }
 
-    // None if another request consumed it first
     async fn consume(&self, state: &AppState, id: &uuid::Uuid) -> Option<Self> {
         match self {
             Self::Standalone { .. } => state
@@ -433,6 +432,20 @@ impl CallbackFlow {
     }
 }
 
+fn redirect_error_response(status: StatusCode, message: &str) -> Response<axum::body::Body> {
+    use axum::response::IntoResponse as _;
+    (status, message.to_owned()).into_response()
+}
+
+fn invalid_state() -> Response<axum::body::Body> {
+    use axum::response::IntoResponse as _;
+    AnyhowBridge::with_status_code(
+        anyhow::anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER),
+        StatusCode::BAD_REQUEST,
+    )
+    .into_response()
+}
+
 #[axum_macros::debug_handler]
 pub(super) async fn get(
     State(state): State<AppState>,
@@ -461,15 +474,6 @@ pub(super) async fn get(
             .unwrap_or_else(|| redirect_error_response(StatusCode::INTERNAL_SERVER_ERROR, message))
         }
     }
-}
-
-fn invalid_state() -> Response<axum::body::Body> {
-    use axum::response::IntoResponse as _;
-    AnyhowBridge::with_status_code(
-        anyhow::anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER),
-        StatusCode::BAD_REQUEST,
-    )
-    .into_response()
 }
 
 async fn finish_callback(
@@ -662,9 +666,4 @@ async fn finish_callback(
         }
     }
     found_redirect(String::from(redirect_url))
-}
-
-fn redirect_error_response(status: StatusCode, message: &str) -> Response<axum::body::Body> {
-    use axum::response::IntoResponse as _;
-    (status, message.to_owned()).into_response()
 }
