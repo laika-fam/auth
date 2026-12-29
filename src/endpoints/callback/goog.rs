@@ -74,7 +74,7 @@ pub(crate) fn standalone_goog_cookie(state: &AppState, value: String) -> Cookie<
     cookie.set_path("/oauth/cb/goog");
 
     cookie.set_same_site(tower_cookies::cookie::SameSite::Lax);
-    if state.issuer.starts_with("https://") {
+    if state.issuer.scheme() == "https" {
         cookie.set_secure(true);
     }
     cookie

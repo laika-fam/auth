@@ -121,7 +121,7 @@ fn issue_id_token(
             picture: identity.picture,
             locale: identity.locale,
             aud: identity.client_id,
-            iss: &state.issuer,
+            iss: state.issuer.as_str(),
             groups,
             nonce: identity.nonce,
             at_hash: &access_token_hash,

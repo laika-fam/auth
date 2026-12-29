@@ -190,8 +190,11 @@ pub(super) async fn post(
         .json(&SendEmailBody {
             to: &form.email,
             from: &state.email_from_address,
-            subject: "auth.laggy.computer: Verify your email",
-            html: &register_email_body(&state.issuer, &form.given_name, &otp, email_token),
+            subject: &format!("{}: Verify your email", {
+                #[expect(clippy::unwrap_used, reason = "verified at setup")]
+                state.issuer.host_str().unwrap()
+            },),
+            html: &register_email_body(state.issuer.as_str(), &form.given_name, &otp, email_token),
         })
         .send()
         .await;

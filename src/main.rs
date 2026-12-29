@@ -44,7 +44,7 @@ pub(crate) type DbConnection = diesel_async::pooled_connection::deadpool::Object
 
 struct AppStateInner {
     pub http: reqwest::Client,
-    pub issuer: Box<str>,
+    pub issuer: url::Url,
     pub keys: Jwks,
     pub backing_oauth_states: MokaKV<uuid::Uuid, BackingOauthState>,
     // value is the expected goog account id during the single re-consent round trip
@@ -105,7 +105,11 @@ impl AppState {
 
         Self(Arc::new(AppStateInner {
             http: reqwest::Client::new(),
-            issuer: assert_var::<String>("ISSUER").into_boxed_str(),
+            issuer: {
+                let issuer = assert_var::<url::Url>("ISSUER");
+                assert!(issuer.host_str().is_some(), "issuer should have host");
+                issuer
+            },
             keys,
             backing_oauth_states: moka::future::Cache::builder()
                 .max_capacity(10_000)

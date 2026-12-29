@@ -36,7 +36,7 @@ fn message(status: StatusCode, message: &str) -> Response {
     response
 }
 
-fn same_origin(headers: &HeaderMap, issuer: &str) -> bool {
+fn same_origin(headers: &HeaderMap, issuer: &url::Url) -> bool {
     // for astro dev reverse proxy
     if let Some(site) = headers.get("sec-fetch-site") {
         return site == "same-origin";
@@ -44,7 +44,7 @@ fn same_origin(headers: &HeaderMap, issuer: &str) -> bool {
     let Some(origin) = headers.get(ORIGIN).and_then(|o| o.to_str().ok()) else {
         return false;
     };
-    url::Url::parse(issuer).is_ok_and(|issuer| issuer.origin().ascii_serialization() == origin)
+    issuer.origin().ascii_serialization() == origin
 }
 
 pub(crate) struct SameOrigin;
