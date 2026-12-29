@@ -138,7 +138,7 @@ pub(crate) enum GoogleRefreshError {
 }
 
 fn is_invalid_grant(status: StatusCode, body: &[u8]) -> bool {
-    #[derive(Deserialize)]
+    #[derive(Debug, Deserialize)]
     struct GoogleError {
         error: Box<str>,
     }
