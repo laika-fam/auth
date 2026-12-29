@@ -94,11 +94,6 @@ struct IssuedIdentity<'o> {
     nonce: Option<&'o str>,
 }
 
-fn at_hash(access_token: &str) -> String {
-    let digest = sha2::Sha256::digest(access_token.as_bytes());
-    BASE64_ENGINE.encode(&digest[..16])
-}
-
 fn issue_id_token(
     state: &AppState,
     identity: &IssuedIdentity<'_>,
@@ -107,7 +102,9 @@ fn issue_id_token(
     issued_at: chrono::DateTime<Utc>,
     expires_at: chrono::DateTime<Utc>,
 ) -> Result<String, Response<axum::body::Body>> {
-    let access_token_hash = at_hash(access_token);
+    let digest = sha2::Sha256::digest(access_token.as_bytes());
+    let access_token_hash = BASE64_ENGINE.encode(&digest[..16]);
+
     jsonwebtoken::encode(
         &{
             let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
