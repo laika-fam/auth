@@ -24,8 +24,7 @@ mod goog {
         Form(form): Form<GoogForm>,
     ) -> crate::Result<Response> {
         if let Some(backing_state) = state.backing_oauth_states.get(&form.state).await
-            // a re-consent round trip can't be restarted from here
-            && backing_state.goog_consent_for.is_none()
+            && backing_state.reconsent_for.is_none()
         {
             return Ok(found_redirect(String::from(goog_authorize_url(
                 &state, form.state, None,

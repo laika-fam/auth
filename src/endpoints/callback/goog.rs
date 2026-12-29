@@ -32,15 +32,14 @@ pub(crate) fn redirect_url_from_goog(state: &AppState) -> String {
     format!("{}/oauth/cb/goog", state.issuer)
 }
 
-// every account shares one grant across clients, so google is always asked for the same scopes.
+// every account shares one grant across clients, so google is always asked for the same scopes
 // matches the scopes advertised in discovery, so a later oauth client can reuse the session
 const GOOG_SCOPE: &str = "openid email profile";
 
-// consent_for is the goog account id to re-consent; without it the user only picks an account
 pub(crate) fn goog_authorize_url(
     state: &AppState,
     state_id: uuid::Uuid,
-    consent_for: Option<&str>,
+    want_more_grants_on: Option<&str>,
 ) -> anyhow::Result<url::Url> {
     let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
         .context("parse base goog oauth url")?;
@@ -52,7 +51,7 @@ pub(crate) fn goog_authorize_url(
         query_pairs.append_pair("scope", GOOG_SCOPE);
         query_pairs.append_pair("access_type", "offline");
         query_pairs.append_pair("state", SimpleUuidBuf::from(state_id).as_ref());
-        if let Some(goog_id) = consent_for {
+        if let Some(goog_id) = want_more_grants_on {
             query_pairs.append_pair("prompt", "consent");
             query_pairs.append_pair("login_hint", goog_id);
         } else {
@@ -135,7 +134,6 @@ pub(crate) struct GoogleRefreshResponse {
 pub(crate) enum GoogleRefreshError {
     // google says this refresh token is dead
     InvalidGrant,
-    // anything else: network trouble, outages, misconfigured credentials
     Failed,
 }
 
@@ -227,7 +225,6 @@ fn covers_goog_scope(scope: &str) -> bool {
         .all(|needed| scope.split(' ').any(|granted| granted == needed))
 }
 
-// makes sure a usable grant is stored for this account. false means the user has to consent
 async fn ensure_grant(
     state: &AppState,
     mut db: diesel_async::pooled_connection::deadpool::Object<diesel_async::AsyncPgConnection>,
@@ -275,7 +272,7 @@ async fn ensure_grant(
     let refreshed = match refresh_stored_grant(state, user_id, &refresh_token).await {
         Ok(refreshed) => refreshed,
         Err(GoogleRefreshError::InvalidGrant) => return Ok(false),
-        // forcing consent here would mint another token over a passing failure
+        // don't get more more tokens; goog might kill old ones
         Err(GoogleRefreshError::Failed) => anyhow::bail!("goog refresh token could not be renewed"),
     };
 
@@ -554,7 +551,7 @@ pub(super) async fn get(
     };
 
     if backing_state
-        .goog_consent_for
+        .reconsent_for
         .as_ref()
         .is_some_and(|id| *id != userinfo.id)
     {
@@ -587,11 +584,10 @@ pub(super) async fn get(
     .await
     {
         Ok(true) => {}
-        // goog_consent_for limits this to one extra round trip
-        Ok(false) if backing_state.goog_consent_for.is_none() => {
+        Ok(false) if backing_state.reconsent_for.is_none() => {
             let retry_id = uuid::Uuid::new_v4();
             let url = goog_authorize_url(&state, retry_id, Some(&userinfo.id))?;
-            backing_state.goog_consent_for = Some(userinfo.id);
+            backing_state.reconsent_for = Some(userinfo.id);
             state
                 .backing_oauth_states
                 .insert(retry_id, backing_state)

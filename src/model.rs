@@ -210,8 +210,8 @@ pub(crate) struct BackingOauthState {
     pub nonce: Option<Arc<str>>,
     pub code_challenge: Arc<str>,
     pub scope: Arc<str>,
-    // set only for the single re-consent round trip; holds the expected goog account id
-    pub goog_consent_for: Option<Arc<str>>,
+    // go back to goog for more grants
+    pub reconsent_for: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone)]
