@@ -414,6 +414,20 @@ pub(crate) async fn post(
                             "goog email changed, sign in again",
                         );
                     }
+                    Ok(userinfo) if !userinfo.verified_email => {
+                        if let Ok(mut db) = state.db_pool.get().await {
+                            let _ = diesel::delete(
+                                refresh_token::table.filter(refresh_token::id.eq(refresh_token)),
+                            )
+                            .execute(&mut db)
+                            .await;
+                        }
+                        return token_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_grant",
+                            "goog email is not verified",
+                        );
+                    }
                     Ok(userinfo) => {
                         refresh_token_stored.name = userinfo.name.to_string();
                         refresh_token_stored.picture = userinfo.picture.map(|pic| pic.to_string());

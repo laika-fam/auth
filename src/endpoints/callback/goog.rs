@@ -468,7 +468,7 @@ pub(super) async fn get(
         }
 
         let mut db = state.db_pool.get().await.context("acquire db")?;
-        if !standalone_email_allowed(&mut db, &userinfo.email).await? {
+        if !userinfo.verified_email || !standalone_email_allowed(&mut db, &userinfo.email).await? {
             return Ok(found_redirect("/sign-in?error=denied")?);
         }
         let user_id = find_or_create_user(&mut db, &userinfo.email).await?;
@@ -560,8 +560,10 @@ pub(super) async fn get(
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
-    // goog sign-in creates its account on demand; the client's whitelist is the only gate
-    if !oauth_email_allowed(&mut db, &backing_state.client_id, &userinfo.email).await? {
+    // goog sign-in creates its account on demand, keyed by this email
+    if !userinfo.verified_email
+        || !oauth_email_allowed(&mut db, &backing_state.client_id, &userinfo.email).await?
+    {
         return Ok(redirect_error(
             Cow::Borrowed(&backing_state.redirect_uri),
             "access_denied",
