@@ -1,5 +1,6 @@
 use crate::AppState;
 use crate::db::schema::passkey_whitelist;
+use crate::db::schema::user_;
 use crate::endpoints::account::SameOrigin;
 use crate::endpoints::account::message;
 use anyhow::Context as _;
@@ -41,11 +42,22 @@ pub(super) async fn post(
     .get_result::<bool>(&mut db)
     .await?;
 
-    drop(db);
-
     if !whitelisted {
-        // not whitelisted
-        return Ok(message(StatusCode::FORBIDDEN, "you are not on the whitelist"));
+        return Ok(message(
+            StatusCode::FORBIDDEN,
+            "you are not on the whitelist",
+        ));
+    }
+
+    let already_registered = diesel::select(exists(user_::table.filter(user_::email.eq(email))))
+        .get_result::<bool>(&mut db)
+        .await?;
+
+    if already_registered {
+        return Ok(message(
+            StatusCode::CONFLICT,
+            "you are already registered at this email! you should sign in instead",
+        ));
     }
 
     todo!("if no associated user, send confirmation email")
