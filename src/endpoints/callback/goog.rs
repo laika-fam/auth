@@ -404,7 +404,7 @@ pub(super) async fn get(
             {
                 if take_standalone_cookie(&state, &cookies, query_state) {
                     state.standalone_goog_states.invalidate(&query_state).await;
-                    return Ok(found_redirect("/sign-in/?error=goog")?);
+                    return Ok(found_redirect("/sign-in?error=goog")?);
                 }
                 return Err(anyhow::anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER))
                     .with_status_code(StatusCode::BAD_REQUEST);
@@ -465,18 +465,18 @@ pub(super) async fn get(
             .with_status_code(StatusCode::BAD_REQUEST)?;
 
         let Some(tokens) = tokens else {
-            return Ok(found_redirect("/sign-in/?error=goog")?);
+            return Ok(found_redirect("/sign-in?error=goog")?);
         };
         let Ok(userinfo) = fetch_userinfo(&state.http, &tokens.access_token).await else {
-            return Ok(found_redirect("/sign-in/?error=goog")?);
+            return Ok(found_redirect("/sign-in?error=goog")?);
         };
         if consent_for.as_ref().is_some_and(|id| *id != userinfo.id) {
-            return Ok(found_redirect("/sign-in/?error=goog")?);
+            return Ok(found_redirect("/sign-in?error=goog")?);
         }
 
         let mut db = state.db_pool.get().await.context("acquire db")?;
         if !standalone_email_allowed(&mut db, &userinfo.email).await? {
-            return Ok(found_redirect("/sign-in/?error=denied")?);
+            return Ok(found_redirect("/sign-in?error=denied")?);
         }
 
         match ensure_grant(
@@ -502,7 +502,7 @@ pub(super) async fn get(
                 ));
                 return Ok(found_redirect(String::from(url))?);
             }
-            Ok(false) | Err(_) => return Ok(found_redirect("/sign-in/?error=goog")?),
+            Ok(false) | Err(_) => return Ok(found_redirect("/sign-in?error=goog")?),
         }
 
         start_session(
