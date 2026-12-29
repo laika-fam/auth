@@ -1,6 +1,7 @@
-delete from refresh_token;
-
-delete from google_grant;
+delete
+from refresh_token;
+delete
+from google_grant;
 
 alter table refresh_token
     drop constraint refresh_token_google_grant_id_fkey,
