@@ -1,5 +1,7 @@
 use crate::AppState;
+use crate::db::PendingEmailKind;
 use crate::db::schema::passkey_whitelist;
+use crate::db::schema::pending_email;
 use crate::db::schema::user_;
 use crate::endpoints::account::SameOrigin;
 use crate::endpoints::account::message;
@@ -8,11 +10,43 @@ use axum::Form;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
+use chrono::Utc;
+use core::ops::Add as _;
 use diesel::ExpressionMethods as _;
+use diesel::Insertable;
 use diesel::QueryDsl as _;
 use diesel::dsl::exists;
 use diesel_async::RunQueryDsl as _;
+use hmac::Hmac;
+use hmac::KeyInit as _;
+use hmac::Mac as _;
+use rand::distr::Distribution as _;
+use rand::distr::Uniform;
+use rand::seq::IndexedRandom as _;
 use serde::Deserialize;
+use serde::Serialize;
+use sha2::Sha256;
+
+fn register_email_body(issuer: &str, given_name: &str, otp: &str, token: uuid::Uuid) -> String {
+    let token_link = format_args!("{issuer}/register/confirm?token={}", token.simple());
+    format!("<p>
+  Hello {given_name},
+</p>
+<p>
+  You are receiving this email because someone registered using this address at <a href=\"{issuer}\">{issuer}</a>.
+  If you initiated this request, please do one of the following to continue registering:
+</p>
+
+<ol>
+  <li>Enter the following code on the registration page: <pre style=\"display: inline;\">{otp}</pre></li>
+  <li>Or, click this link in the same browser session as the registration page: <a href=\"{token_link}\">{token_link}</a></li>
+</ol>
+
+<p>
+  If you did not initiate this request, you may ignore it, and it will expire.
+  No account will be created.
+</p>")
+}
 
 #[derive(Debug, Deserialize)]
 pub(super) struct RegisterForm {
@@ -59,6 +93,110 @@ pub(super) async fn post(
             "you are already registered at this email! you should sign in instead",
         ));
     }
+
+    #[derive(Debug, Insertable)]
+    #[diesel(table_name = pending_email)]
+    struct PendingEmailInsert<'o> {
+        // allow postgres default
+        // id: uuid::Uuid,
+        kind: PendingEmailKind,
+        given_name: &'o str,
+        family_name: &'o str,
+        otp_hash: &'o [u8],
+        expires: chrono::DateTime<Utc>,
+    }
+
+    impl<'o> PendingEmailInsert<'o> {
+        fn new(
+            state: &AppState,
+            kind: PendingEmailKind,
+            given_name: &'o str,
+            family_name: &'o str,
+            otp_hash: &'o [u8],
+        ) -> Self {
+            Self {
+                kind,
+                given_name,
+                family_name,
+                otp_hash,
+                expires: Utc::now().add(state.email_ttl),
+            }
+        }
+    }
+
+    const BIRD_LEFT: &[&str] = const {
+        let l = include_str::include_lines!("../../../rsrc/bird_left.txt");
+        assert!(!l.is_empty(), "bird word list is empty");
+        l
+    };
+    const BIRD_RIGHT: &[&str] = const {
+        let r = include_str::include_lines!("../../../rsrc/bird_right.txt");
+        assert!(!r.is_empty(), "bird word list is empty");
+        r
+    };
+
+    #[expect(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "word lists are checked to be non-empty, uniform dist can be checked by inspection"
+    )]
+    let otp = {
+        let mut rng = rand::rng();
+        format!(
+            "{}-{}-{}",
+            BIRD_LEFT.choose(&mut rng).unwrap(),
+            BIRD_RIGHT.choose(&mut rng).unwrap(),
+            Uniform::new(0, 100)
+                .expect("0..100 is a valid uniform dist")
+                .sample(&mut rng)
+        )
+    };
+
+    let otp_hash = {
+        #[expect(clippy::unwrap_used, reason = "hmac key size is variable")]
+        let mut digest = Hmac::<Sha256>::new_from_slice(&state.hmac_secret).unwrap();
+        digest.update(otp.as_ref());
+
+        digest.finalize().into_bytes()
+    };
+
+    let (email_id, email_token) = diesel::insert_into(pending_email::table)
+        .values(PendingEmailInsert::new(
+            &state,
+            PendingEmailKind::Register,
+            &form.given_name,
+            &form.family_name,
+            otp_hash.as_ref(),
+        ))
+        .returning((pending_email::id, pending_email::link_token))
+        .get_result::<(uuid::Uuid, uuid::Uuid)>(&mut db)
+        .await?;
+
+    #[derive(Debug, Serialize)]
+    struct SendEmailBody<'s> {
+        to: &'s str,
+        from: &'s str,
+        subject: &'s str,
+        html: &'s str,
+    }
+
+    let r = state
+        .http
+        .post(format!(
+            "https://api.cloudflare.com/client/v4/accounts/{}/email/sending/send",
+            state.cloudflare_account_id.simple()
+        ))
+        .bearer_auth(&state.cloudflare_api_token)
+        .json(&SendEmailBody {
+            to: &form.email,
+            from: &state.email_from_address,
+            subject: "auth.laggy.computer: Verify your email",
+            html: &register_email_body(&state.issuer, &form.given_name, &otp, email_token),
+        })
+        .send()
+        .await;
+
+    dbg!(&r);
 
     todo!("if no associated user, send confirmation email")
 }

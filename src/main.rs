@@ -40,8 +40,7 @@ pub(crate) const EXTREMELY_LOUD_INCORRECT_BUZZER: &str = "[\u{1d404}\u{1d417}\u{
 struct AppState(pub(crate) Arc<AppStateInner>);
 
 pub(crate) type MokaKV<K, V> = moka::future::Cache<K, V>;
-pub(crate) type DbConnection =
-    diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
+pub(crate) type DbConnection = diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
 
 struct AppStateInner {
     pub http: reqwest::Client,
@@ -57,6 +56,8 @@ struct AppStateInner {
     pub cloudflare_account_id: uuid::Uuid,
     pub cloudflare_api_token: Box<str>,
     pub email_from_address: Box<str>,
+    pub hmac_secret: Box<[u8]>,
+    pub email_ttl: core::time::Duration,
     pub auth_codes: MokaKV<uuid::Uuid, Arc<AuthCode>>,
     pub access_tokens: MokaKV<uuid::Uuid, Arc<AccessToken>>,
     pub access_token_ttl: core::time::Duration,
@@ -131,6 +132,8 @@ impl AppState {
             cloudflare_account_id: assert_var("CLOUDFLARE_ACCOUNT_ID"),
             cloudflare_api_token: assert_var::<String>("CLOUDFLARE_API_TOKEN").into_boxed_str(),
             email_from_address: assert_var::<String>("EMAIL_FROM_ADDRESS").into_boxed_str(),
+            hmac_secret: Box::from(assert_var::<String>("HMAC_SECRET").into_bytes()),
+            email_ttl: core::time::Duration::from_secs(assert_var("EMAIL_TTL")),
             auth_codes: moka::future::Cache::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)

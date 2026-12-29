@@ -1,0 +1,13 @@
+create type pending_email_kind as enum ('register', 'sign-in');
+
+create table pending_email
+(
+    id          uuid primary key                  default gen_random_uuid(),
+    kind        pending_email_kind       not null,
+    given_name  varchar                  not null,
+    family_name varchar                  not null,
+    otp_hash    bytea                    not null,
+    link_token  uuid unique              not null default gen_random_uuid(),
+    attempt_no  bigint                   not null default 0,
+    expires     timestamp with time zone not null
+);

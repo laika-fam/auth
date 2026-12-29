@@ -33,3 +33,11 @@ pub(crate) async fn find_or_create_user(
         .map(UserId)
         .context("find or create user account")
 }
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, diesel_derive_enum::DbEnum)]
+#[db_enum(existing_type_path = "crate::db::schema::sql_types::PendingEmailKind")]
+#[db_enum(value_style = "kebab-case")]
+pub(crate) enum PendingEmailKind {
+    Register,
+    SignIn,
+}
