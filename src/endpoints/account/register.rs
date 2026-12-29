@@ -198,5 +198,5 @@ pub(super) async fn post(
 
     dbg!(&r);
 
-    todo!("if no associated user, send confirmation email")
+    todo!("set cookie, send to page to paste code")
 }
