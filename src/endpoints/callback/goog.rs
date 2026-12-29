@@ -131,12 +131,6 @@ pub(crate) struct GoogleRefreshResponse {
     pub scope: Option<Box<str>>,
 }
 
-pub(crate) enum GoogleRefreshError {
-    // google says this refresh token is dead
-    InvalidGrant,
-    Failed,
-}
-
 fn is_invalid_grant(status: StatusCode, body: &[u8]) -> bool {
     #[derive(Debug, Deserialize)]
     struct GoogleError {
@@ -148,10 +142,11 @@ fn is_invalid_grant(status: StatusCode, body: &[u8]) -> bool {
             .is_ok_and(|body| &*body.error == "invalid_grant")
 }
 
+// None means google says this refresh token is dead
 async fn refresh_grant(
     state: &AppState,
     refresh_token: &str,
-) -> Result<GoogleRefreshResponse, GoogleRefreshError> {
+) -> anyhow::Result<Option<GoogleRefreshResponse>> {
     let response = state
         .http
         .post("https://oauth2.googleapis.com/token")
@@ -163,19 +158,24 @@ async fn refresh_grant(
         ])
         .send()
         .await
-        .map_err(|_| GoogleRefreshError::Failed)?;
+        .context("send goog refresh request")?;
 
     let status = response.status();
     if status.is_success() {
-        return response
+        let refreshed = response
             .json::<GoogleRefreshResponse>()
             .await
-            .map_err(|_| GoogleRefreshError::Failed);
+            .context("parse goog refresh response")?;
+        return Ok(Some(refreshed));
     }
-    match response.bytes().await {
-        Ok(body) if is_invalid_grant(status, &body) => Err(GoogleRefreshError::InvalidGrant),
-        _ => Err(GoogleRefreshError::Failed),
+    let body = response
+        .bytes()
+        .await
+        .with_context(|| format!("read goog refresh error response ({status})"))?;
+    if is_invalid_grant(status, &body) {
+        return Ok(None);
     }
+    anyhow::bail!("goog refresh request failed with status {status}")
 }
 
 // refreshes and, only when google rejects the grant, clears the stored token
@@ -183,9 +183,9 @@ pub(crate) async fn refresh_stored_grant(
     state: &AppState,
     user_id: &str,
     refresh_token: &str,
-) -> Result<GoogleRefreshResponse, GoogleRefreshError> {
-    let result = refresh_grant(state, refresh_token).await;
-    if matches!(result, Err(GoogleRefreshError::InvalidGrant))
+) -> anyhow::Result<Option<GoogleRefreshResponse>> {
+    let refreshed = refresh_grant(state, refresh_token).await?;
+    if refreshed.is_none()
         && let Ok(mut db) = state.db_pool.get().await
     {
         // matching on the token keeps a newer grant saved by a concurrent sign-in
@@ -200,7 +200,7 @@ pub(crate) async fn refresh_stored_grant(
         .execute(&mut db)
         .await;
     }
-    result
+    Ok(refreshed)
 }
 
 // google answers with its long-form scope names
@@ -269,11 +269,12 @@ async fn ensure_grant(
         return Ok(false);
     };
 
-    let refreshed = match refresh_stored_grant(state, user_id, &refresh_token).await {
-        Ok(refreshed) => refreshed,
-        Err(GoogleRefreshError::InvalidGrant) => return Ok(false),
+    let Some(refreshed) = refresh_stored_grant(state, user_id, &refresh_token)
+        .await
         // don't get more more tokens; goog might kill old ones
-        Err(GoogleRefreshError::Failed) => anyhow::bail!("goog refresh token could not be renewed"),
+        .context("goog refresh token could not be renewed")?
+    else {
+        return Ok(false);
     };
 
     let Some(granted) = refreshed.scope.as_deref().map(normalize_scope) else {

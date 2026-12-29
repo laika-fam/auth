@@ -3,7 +3,6 @@ use crate::db::schema::google_grant;
 use crate::db::schema::refresh_token;
 use crate::endpoints::authorize::CLIENTS;
 use crate::endpoints::authorize::oauth_email_allowed;
-use crate::endpoints::callback::goog::GoogleRefreshError;
 use crate::endpoints::callback::goog::fetch_userinfo;
 use crate::endpoints::callback::goog::refresh_stored_grant;
 use crate::endpoints::token_error;
@@ -365,12 +364,12 @@ pub(crate) async fn post(
                     Some(google_refresh_token) => {
                         refresh_stored_grant(&state, &grant_id, &google_refresh_token).await
                     }
-                    None => Err(GoogleRefreshError::InvalidGrant),
+                    None => Ok(None),
                 };
 
                 let goog_resp = match refreshed {
-                    Ok(goog_resp) => goog_resp,
-                    Err(GoogleRefreshError::InvalidGrant) => {
+                    Ok(Some(goog_resp)) => goog_resp,
+                    Ok(None) => {
                         return token_error(
                             StatusCode::BAD_REQUEST,
                             "invalid_grant",
@@ -378,7 +377,7 @@ pub(crate) async fn post(
                         );
                     }
                     // the grant may still be good, so don't tell the client to discard it
-                    Err(GoogleRefreshError::Failed) => {
+                    Err(_) => {
                         return token_error(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "server_error",
