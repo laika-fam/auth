@@ -12,12 +12,13 @@ use axum::response::IntoResponse as _;
 pub(crate) async fn get(State(state): State<AppState>) -> axum::http::Response<axum::body::Body> {
     let issuer = &state.issuer;
 
+    #[expect(clippy::unwrap_used, reason = "valid by inspection")]
     let mut r = axum::Json(serde_json::json!({
         "issuer": issuer,
-        "authorization_endpoint": format!("{}/oidc/authorize", issuer),
-        "token_endpoint": format!("{}/oidc/token", issuer),
-        "userinfo_endpoint": format!("{}/oidc/userinfo", issuer),
-        "jwks_uri": format!("{}/oidc/jwks.json", issuer),
+        "authorization_endpoint": issuer.join("/oidc/authorize").unwrap(),
+        "token_endpoint": issuer.join("/oidc/token").unwrap(),
+        "userinfo_endpoint": issuer.join("/oidc/userinfo").unwrap(),
+        "jwks_uri": issuer.join("/oidc/jwks.json").unwrap(),
         "scopes_supported": [
             "openid",
             "profile",
