@@ -16,7 +16,6 @@ use axum::http::Response;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use base64::Engine as _;
-use chrono::Utc;
 use core::ops::Add as _;
 use diesel::BoolExpressionMethods as _;
 use diesel::ExpressionMethods as _;
@@ -75,10 +74,10 @@ struct IdTokenClaims<'o> {
     #[serde(skip_serializing_if = "Option::is_none")]
     nonce: Option<&'o str>,
     at_hash: &'o str,
-    #[serde(with = "chrono::serde::ts_seconds")]
-    iat: chrono::DateTime<Utc>,
-    #[serde(with = "chrono::serde::ts_seconds")]
-    exp: chrono::DateTime<Utc>,
+    #[serde(with = "crate::serde::time_timestamp_seconds")]
+    iat: time::Timestamp,
+    #[serde(with = "crate::serde::time_timestamp_seconds")]
+    exp: time::Timestamp,
 }
 
 struct IssuedIdentity<'o> {
@@ -99,8 +98,8 @@ fn issue_id_token(
     identity: &IssuedIdentity<'_>,
     groups: &[&'static str],
     access_token: &str,
-    issued_at: chrono::DateTime<Utc>,
-    expires_at: chrono::DateTime<Utc>,
+    issued_at: time::UtcDateTime,
+    expires_at: time::UtcDateTime,
 ) -> Result<String, Response<axum::body::Body>> {
     let digest = sha2::Sha256::digest(access_token.as_bytes());
     let access_token_hash = BASE64_ENGINE.encode(&digest[..16]);
@@ -125,8 +124,8 @@ fn issue_id_token(
             groups,
             nonce: identity.nonce,
             at_hash: &access_token_hash,
-            iat: issued_at,
-            exp: expires_at,
+            iat: issued_at.into(),
+            exp: expires_at.into(),
         },
         &state.keys.private.key.to_encoding_key(),
     )
@@ -164,8 +163,8 @@ pub(crate) async fn post(
         expires_in: u64,
         scope: &'o str,
         google_access_token: Option<&'o str>,
-        #[serde(with = "chrono::serde::ts_milliseconds_option")]
-        google_token_expiry: Option<chrono::DateTime<Utc>>,
+        #[serde(with = "crate::serde::time_timestamp_seconds_opt")]
+        google_token_expiry: Option<time::Timestamp>,
     }
 
     match body {
@@ -199,7 +198,7 @@ pub(crate) async fn post(
             let groups = get_client_groups(&auth_code.client_id);
             let access_token_id = uuid::Uuid::new_v4();
             let access_token_str = crate::model::SimpleUuidBuf::from(access_token_id);
-            let issued_at = Utc::now();
+            let issued_at = time::UtcDateTime::now();
             let access_token_expires_at = issued_at.add(state.access_token_ttl);
 
             let id_token = match issue_id_token(
@@ -264,7 +263,7 @@ pub(crate) async fn post(
                     client_id: &'o str,
                     scope: &'o str,
                     google_grant_id: Option<uuid::Uuid>,
-                    expires: chrono::DateTime<Utc>,
+                    expires: time::OffsetDateTime,
                 }
 
                 match diesel::insert_into(refresh_token::table)
@@ -279,7 +278,7 @@ pub(crate) async fn post(
                             .session
                             .has_google_grant
                             .then_some(auth_code.session.user_id.0),
-                        expires: Utc::now().add(state.refresh_token_ttl),
+                        expires: time::OffsetDateTime::now_utc().add(state.refresh_token_ttl),
                     })
                     .returning(refresh_token::id)
                     .get_result(&mut db)
@@ -304,7 +303,7 @@ pub(crate) async fn post(
                 expires_in: state.access_token_ttl.as_secs(),
                 scope: &auth_code.session.scope,
                 google_access_token: auth_code.session.google_access_token.as_deref(),
-                google_token_expiry: auth_code.session.google_token_expiry,
+                google_token_expiry: auth_code.session.google_token_expiry.map(|dt| dt.into()),
             })
             .into_response();
 
@@ -364,7 +363,7 @@ pub(crate) async fn post(
             }
 
             let mut new_google_access_token = None::<Arc<str>>;
-            let mut new_google_token_expiry = None::<chrono::DateTime<Utc>>;
+            let mut new_google_token_expiry = None::<time::UtcDateTime>;
             let mut email_verified = false;
             let mut given_name = None::<String>;
             let mut family_name = None::<String>;
@@ -385,7 +384,7 @@ pub(crate) async fn post(
                 };
                 drop(db);
 
-                let fetched_at = Utc::now();
+                let fetched_at = time::UtcDateTime::now();
 
                 let refreshed = match &stored_grant {
                     Some(google_refresh_token) => {
@@ -472,16 +471,9 @@ pub(crate) async fn post(
                 }
 
                 new_google_access_token = Some(goog_resp.access_token);
-                new_google_token_expiry =
-                    chrono::Duration::new(goog_resp.expires_in.cast_signed(), 0)
-                        .map(|duration| fetched_at.add(duration));
-                if new_google_token_expiry.is_none() {
-                    return token_error(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "server_error",
-                        "goog expires_in overflow",
-                    );
-                }
+                new_google_token_expiry = Some(
+                    fetched_at.add(time::Duration::new(goog_resp.expires_in.cast_signed(), 0)),
+                );
 
                 let Ok(reacquired) = state.db_pool.get().await else {
                     return token_error(
@@ -521,7 +513,7 @@ pub(crate) async fn post(
             let groups = get_client_groups(&refresh_token_stored.client_id);
             let new_access_token_id = uuid::Uuid::new_v4();
             let access_token_str = crate::model::SimpleUuidBuf::from(new_access_token_id);
-            let issued_at = Utc::now();
+            let issued_at = time::UtcDateTime::now();
             let access_token_expires_at = issued_at.add(state.access_token_ttl);
 
             let id_token = match issue_id_token(
@@ -575,7 +567,7 @@ pub(crate) async fn post(
                 expires_in: state.access_token_ttl.as_secs(),
                 scope: &refresh_token_stored.scope,
                 google_access_token: new_google_access_token.as_deref(),
-                google_token_expiry: new_google_token_expiry,
+                google_token_expiry: new_google_token_expiry.map(|dt| dt.into()),
             })
             .into_response();
 

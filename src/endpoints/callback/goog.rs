@@ -328,7 +328,7 @@ async fn start_session(
     user_id: UserId,
     userinfo: GoogleUserInfo,
     tokens: GoogleExchangeResponse,
-    got_tokens_at: chrono::DateTime<chrono::Utc>,
+    got_tokens_at: time::UtcDateTime,
     scope: Arc<str>,
 ) -> (anyhow::Result<Arc<Session>>, PrivateCookieJar) {
     let session_id = uuid::Uuid::new_v4();
@@ -349,7 +349,7 @@ async fn start_session(
             reason = "goog tokens do not expire in more than i64::MAX seconds"
         )]
         google_token_expiry: Some(
-            got_tokens_at.add(chrono::Duration::new(tokens.expires_in.cast_signed(), 0).unwrap()),
+            got_tokens_at.add(time::Duration::new(tokens.expires_in.cast_signed(), 0)),
         ),
     });
     state.sessions.insert(session_id, session.clone()).await;
@@ -359,13 +359,7 @@ async fn start_session(
         SimpleUuidBuf::from(session_id).as_ref().to_owned(),
     );
     cookie.set_http_only(true);
-    cookie.set_expires(
-        // TODO: drop chrono, maybe this fn becomes infallible
-        time::OffsetDateTime::from_unix_timestamp(
-            chrono::Utc::now().add(state.session_ttl).timestamp(),
-        )
-        .expect("this shouldn't overflow because it was valid in chrono"),
-    );
+    cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
     cookie.set_path("/");
 
     if uri.scheme() == Some(&axum::http::uri::Scheme::HTTPS) {
@@ -563,7 +557,7 @@ async fn finish_callback(
         cookies
     };
 
-    let got_tokens_at = chrono::Utc::now();
+    let got_tokens_at = time::UtcDateTime::now();
 
     // https://developers.google.com/identity/openid-connect/openid-connect#exchangecode
     let resp = match state

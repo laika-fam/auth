@@ -7,7 +7,6 @@ use axum::response::IntoResponse as _;
 use axum_extra::TypedHeader;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
-use chrono::Utc;
 use serde::Serialize;
 
 fn invalid_token() -> Response<axum::body::Body> {
@@ -40,7 +39,7 @@ pub(crate) async fn get(
         return invalid_token();
     };
 
-    if access_token_stored.exp < Utc::now() {
+    if access_token_stored.exp < time::UtcDateTime::now() {
         // this is probably a very short span of time
         // but kill the key anyway
         state.access_tokens.invalidate(&bearer_uuid).await;

@@ -22,3 +22,40 @@ pub(crate) mod option_non_nil_uuid_simple {
             .and_then(|u| uuid::NonNilUuid::try_from(u.into_uuid()).ok()))
     }
 }
+
+pub(crate) mod time_timestamp_seconds {
+    use serde::Deserialize as _;
+
+    pub fn serialize<S>(ts: &time::Timestamp, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serde::Serialize::serialize(&ts.as_seconds(), serializer)
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<time::Timestamp, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        time::Timestamp::new(i64::deserialize(deserializer)?, 0).map_err(serde::de::Error::custom)
+    }
+}
+
+pub(crate) mod time_timestamp_seconds_opt {
+    use serde::Deserialize as _;
+
+    pub fn serialize<S>(ts: &Option<time::Timestamp>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serde::Serialize::serialize(&ts.map(|ts| ts.as_seconds()), serializer)
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<time::Timestamp>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        Ok(Option::<i64>::deserialize(deserializer)?
+            .and_then(|ts| time::Timestamp::new(ts, 0).ok()))
+    }
+}

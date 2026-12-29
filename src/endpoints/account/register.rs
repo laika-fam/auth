@@ -11,7 +11,6 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum_extra::extract::PrivateCookieJar;
-use chrono::Utc;
 use core::ops::Add as _;
 use diesel::ExpressionMethods as _;
 use diesel::Insertable;
@@ -105,7 +104,7 @@ pub(super) async fn post(
         given_name: &'o str,
         family_name: &'o str,
         otp_hash: &'o [u8],
-        expires: chrono::DateTime<Utc>,
+        expires: time::OffsetDateTime,
     }
 
     impl<'o> PendingEmailInsert<'o> {
@@ -121,7 +120,7 @@ pub(super) async fn post(
                 given_name,
                 family_name,
                 otp_hash,
-                expires: Utc::now().add(state.email_ttl),
+                expires: time::OffsetDateTime::now_utc().add(state.email_ttl),
             }
         }
     }

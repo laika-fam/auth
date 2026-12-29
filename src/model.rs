@@ -1,6 +1,5 @@
 use anyhow::Context as _;
 use axum::http::StatusCode;
-use chrono::Utc;
 use jsonwebkey::KeyUse;
 use jsonwebkey::RsaPrivate;
 use rand::SeedableRng as _;
@@ -240,7 +239,7 @@ pub(crate) struct Session {
     pub scope: Arc<str>,
     pub google_access_token: Option<Arc<str>>,
     pub has_google_grant: bool,
-    pub google_token_expiry: Option<chrono::DateTime<Utc>>,
+    pub google_token_expiry: Option<time::UtcDateTime>,
 }
 
 #[derive(Copy, Clone)]
@@ -275,5 +274,5 @@ pub(crate) struct AccessToken {
     pub locale: Option<Arc<str>>,
     pub groups: &'static [&'static str],
     pub scope: Arc<str>,
-    pub exp: chrono::DateTime<Utc>,
+    pub exp: time::UtcDateTime,
 }
