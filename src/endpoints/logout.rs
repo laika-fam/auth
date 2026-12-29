@@ -31,7 +31,7 @@ fn cleared_session_cookie(uri: &axum::http::Uri) -> crate::Result<Cookie<'static
     Ok(cookie)
 }
 
-async fn invalidate_session(
+pub(crate) async fn invalidate_session(
     state: AppState,
     cookies: tower_cookies::Cookies,
     uri: axum::http::Uri,

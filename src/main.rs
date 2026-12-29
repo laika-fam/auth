@@ -7,6 +7,7 @@ mod serde;
 
 pub(crate) use model::Result;
 
+use crate::endpoints::account;
 use crate::endpoints::authorize;
 use crate::endpoints::callback;
 use crate::endpoints::jwks;
@@ -45,6 +46,8 @@ struct AppStateInner {
     pub issuer: Box<str>,
     pub keys: Jwks,
     pub backing_oauth_states: MokaKV<uuid::Uuid, BackingOauthState>,
+    // standalone goog sign-ins live apart from backing oauth states
+    pub standalone_goog_states: MokaKV<uuid::Uuid, ()>,
     pub sessions: MokaKV<uuid::Uuid, Arc<Session>>,
     pub session_ttl: core::time::Duration,
     pub google_client_id: Box<str>,
@@ -102,6 +105,13 @@ impl AppState {
             issuer: assert_var::<String>("ISSUER").into_boxed_str(),
             keys,
             backing_oauth_states: moka::future::Cache::builder()
+                .max_capacity(10_000)
+                .initial_capacity(100)
+                .time_to_live(core::time::Duration::from_secs(assert_var(
+                    "BACKING_OAUTH_STATE_TTL",
+                )))
+                .build(),
+            standalone_goog_states: moka::future::Cache::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
                 .time_to_live(core::time::Duration::from_secs(assert_var(
@@ -166,6 +176,7 @@ async fn main() {
         )
         .nest("/oauth/cb", callback::router())
         .nest("/login", login::router())
+        .nest("/account/api", account::router())
         .route("/logout", get(logout::get).post(logout::post))
         .fallback_service(
             tower_http::services::ServeDir::new("./front-build")

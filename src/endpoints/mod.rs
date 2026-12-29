@@ -1,3 +1,4 @@
+pub(crate) mod account;
 pub(crate) mod authorize;
 pub(crate) mod callback;
 pub(crate) mod jwks;
@@ -7,7 +8,6 @@ pub(crate) mod openid_config;
 pub(crate) mod token;
 pub(crate) mod userinfo;
 
-use std::borrow::Cow;
 use anyhow::Context as _;
 use axum::Json;
 use axum::body::Body;
@@ -16,6 +16,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
 use serde::Deserialize;
+use std::borrow::Cow;
 
 fn found_redirect<L>(location: L) -> anyhow::Result<Response<Body>>
 where

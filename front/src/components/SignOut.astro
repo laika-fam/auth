@@ -1,0 +1,52 @@
+<section id="account_panel" hidden>
+  <p id="account_who"></p>
+  <button id="account_signout" type="button">
+    sign out
+  </button>
+</section>
+<p id="account_message" role="status"></p>
+
+<script>
+  import { currentSession, element, postAccount } from "../scripts/account";
+
+  const panel = element("account_panel");
+  const status = element("account_message");
+  const signout = element("account_signout");
+
+  const show = async () => {
+    try {
+      const session = await currentSession();
+      if (!session) {
+        window.location.replace("/account/signin/");
+        return;
+      }
+      element("account_who").textContent = `signed in as ${session.name} (${session.email})`;
+      panel.hidden = false;
+    } catch {
+      status.textContent = "couldn't load your session";
+    }
+  };
+
+  const leave = async () => {
+    try {
+      const result = await postAccount("signout");
+      if (result.ok) {
+        window.location.replace("/account/signin/?signed_out=1");
+        return;
+      }
+      status.textContent = result.message;
+    } catch {
+      status.textContent = "couldn't sign out";
+    }
+  };
+
+  signout.addEventListener("click", () => {
+    void leave();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      window.location.reload();
+    }
+  });
+  void show();
+</script>

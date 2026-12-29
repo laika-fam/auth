@@ -24,6 +24,10 @@ export default defineConfig({
           target: "http://localhost:1989",
           changeOrigin: true,
         },
+        "/account/api": {
+          target: "http://localhost:1989",
+          changeOrigin: true,
+        },
       },
     },
   },

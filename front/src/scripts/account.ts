@@ -1,0 +1,35 @@
+export interface AccountSession {
+  name: string;
+  email: string;
+}
+
+export function element(id: string) {
+  const found = document.getElementById(id);
+  if (!found) {
+    throw new Error(`missing #${id}`);
+  }
+  return found;
+}
+
+export async function currentSession(): Promise<AccountSession | undefined> {
+  const response = await fetch("/account/api/session", { cache: "no-store" });
+  if (response.status === 401) {
+    return undefined;
+  }
+  if (!response.ok) {
+    throw new Error(`session lookup failed: ${response.status}`);
+  }
+  return (await response.json()) as AccountSession;
+}
+
+export async function postAccount(path: string, body?: URLSearchParams) {
+  const response = await fetch(`/account/api/${path}`, { method: "POST", body });
+  let message = response.ok ? "" : "something went wrong";
+  try {
+    const data = (await response.json()) as { message?: string };
+    message = data.message ?? message;
+  } catch {
+    // no JSON body
+  }
+  return { ok: response.ok, message };
+}

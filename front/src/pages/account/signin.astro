@@ -1,0 +1,50 @@
+---
+import Layout from "../../layouts/Layout.astro";
+---
+
+<Layout title="sign in">
+  <h1>sign in</h1>
+  <p id="signin_message" role="status"></p>
+  <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px">
+    <form action="/account/api/goog" method="POST">
+      <button type="submit">sign in with goog</button>
+    </form>
+    <!-- TODO: passkey and email OTP sign-in -->
+    <button type="button" disabled>
+      sign in with passkey (coming soon)
+    </button>
+    <button type="button" disabled>
+      sign in with email OTP (coming soon)
+    </button>
+    <a href="/account/register/">register an email</a>
+  </div>
+</Layout>
+
+<script>
+  import { currentSession, element } from "../../scripts/account";
+
+  const status = element("signin_message");
+  const params = new URLSearchParams(window.location.search);
+  const errors = new Map([
+    ["goog", "goog sign-in didn't finish"],
+    ["denied", "you aren't allowed here"],
+  ]);
+  status.textContent =
+    errors.get(params.get("error") ?? "") ?? (params.has("signed_out") ? "signed out" : "");
+
+  const skipIfSignedIn = async () => {
+    try {
+      if (await currentSession()) {
+        window.location.replace("/account/");
+      }
+    } catch {
+      status.textContent = "couldn't load your session";
+    }
+  };
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      window.location.reload();
+    }
+  });
+  void skipIfSignedIn();
+</script>

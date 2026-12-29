@@ -1,0 +1,59 @@
+---
+import Layout from "../../layouts/Layout.astro";
+---
+
+<Layout title="register">
+  <h1>register</h1>
+  <!-- TODO: name field, once there is somewhere to store it -->
+  <form id="register_form" style="display: flex; flex-direction: row; gap: 4px" method="POST">
+    <label>
+      email:{" "}
+      <input
+        type="email"
+        placeholder="greeneggs@ham.com"
+        maxlength="90"
+        required
+        name="email"
+        id="register_email_box"
+        autocomplete="email"
+      />
+    </label>
+    <button id="submit_account_registration" type="submit">
+      go
+    </button>
+  </form>
+  <p id="register_message" role="status"></p>
+  <a href="/account/signin/">already have an account? sign in</a>
+</Layout>
+
+<script>
+  import { element, postAccount } from "../../scripts/account";
+
+  const form = element("register_form") as HTMLFormElement;
+  const emailBox = element("register_email_box") as HTMLInputElement;
+  const submit = element("submit_account_registration") as HTMLButtonElement;
+  const status = element("register_message");
+
+  const register = async () => {
+    emailBox.value = emailBox.value.trim();
+    submit.disabled = true;
+    status.textContent = "";
+    try {
+      const result = await postAccount("register", new URLSearchParams({ email: emailBox.value }));
+      status.textContent = result.message;
+    } catch {
+      status.textContent = "something went wrong";
+    } finally {
+      submit.disabled = false;
+    }
+  };
+
+  if (new URLSearchParams(window.location.search).has("state")) {
+    form.style.display = "none";
+    status.textContent = "this can't be done from inside an oauth flow";
+  }
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void register();
+  });
+</script>

@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::group_whitelist;
@@ -21,6 +20,7 @@ use diesel::QueryDsl as _;
 use diesel_async::AsyncPgConnection;
 use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -136,6 +136,30 @@ pub(crate) async fn client_email_allowed(
     Ok(matched == i64::try_from(client.groups.len()).unwrap())
 }
 
+fn any_client_allows(groups: &[String]) -> bool {
+    CLIENTS.values().any(|client| {
+        client
+            .groups
+            .iter()
+            .all(|needed| groups.iter().any(|group| group == needed))
+    })
+}
+
+/// standalone sign-in has no client, so an email that at least one client would accept may enter
+pub(crate) async fn standalone_email_allowed(
+    db: &mut AsyncPgConnection,
+    email: &str,
+) -> anyhow::Result<bool> {
+    let groups = group_whitelist::table
+        .select(group_whitelist::group_)
+        .filter(group_whitelist::email.eq(email))
+        .load::<String>(db)
+        .await
+        .context("check whitelist")?;
+
+    Ok(any_client_allows(&groups))
+}
+
 #[derive(Debug, Deserialize, Copy, Clone, Hash, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum PromptType {
@@ -199,8 +223,13 @@ pub(crate) async fn get(
             let session_scopes = sess_state.scope.split(' ').collect::<HashSet<&str>>();
             query.scope.split(' ').all(|s| session_scopes.contains(s))
         }
+        // a session this client doesn't accept falls through to sign-in, so the user can switch
+        && {
+            let mut db = state.db_pool.get().await.context("acquire db")?;
+            client_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
+        }
     {
-        // TODO: check client_email_allowed, check passkey_whitelist row exists, check verified
+        // TODO: check passkey_whitelist row exists, check verified
 
         let auth_code = uuid::Uuid::new_v4();
 
@@ -264,4 +293,20 @@ pub(crate) async fn get(
         "/login/choose?state={}",
         state_id.simple()
     ))?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::any_client_allows;
+
+    #[test]
+    fn standalone_access_follows_clients() {
+        assert!(any_client_allows(&["paste".to_owned()]), "paste member");
+        assert!(
+            any_client_allows(&["other".to_owned(), "nextcloud".to_owned()]),
+            "nextcloud member"
+        );
+        assert!(!any_client_allows(&[]), "no groups");
+        assert!(!any_client_allows(&["other".to_owned()]), "unused group");
+    }
 }
