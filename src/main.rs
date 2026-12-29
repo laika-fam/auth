@@ -172,7 +172,6 @@ async fn main() {
                 .route("/authorize", get(authorize::get))
                 .route("/token", post(token::post))
                 .route("/userinfo", get(userinfo::get))
-                // no fallback here, so /oidc/choose reaches the static files below
                 .merge(login::router()),
         )
         .nest("/oauth/cb", callback::router())
