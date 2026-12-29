@@ -1,7 +1,7 @@
 use crate::AppState;
 use crate::DbConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::db::find_or_create_user_account;
+use crate::db::find_or_create_user;
 use crate::db::schema::google_grant;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
@@ -471,7 +471,7 @@ pub(super) async fn get(
         if !standalone_email_allowed(&mut db, &userinfo.email).await? {
             return Ok(found_redirect("/sign-in?error=denied")?);
         }
-        let user_id = find_or_create_user_account(&mut db, &userinfo.email).await?;
+        let user_id = find_or_create_user(&mut db, &userinfo.email).await?;
 
         match ensure_grant(
             &state,
@@ -569,7 +569,7 @@ pub(super) async fn get(
             backing_state.state.as_deref(),
         )?);
     }
-    let user_id = find_or_create_user_account(&mut db, &userinfo.email).await?;
+    let user_id = find_or_create_user(&mut db, &userinfo.email).await?;
 
     match ensure_grant(
         &state,

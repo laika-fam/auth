@@ -79,7 +79,7 @@ pub(super) struct RegisterForm {
 }
 
 fn not_finished() -> Response {
-    // TODO: begin registration; after the email proof, find_or_create_user_account
+    // TODO: begin registration; after the email proof, find_or_create_user
     // gives the account for this email, reusing one that goog sign-in already created
     message(
         StatusCode::NOT_IMPLEMENTED,
