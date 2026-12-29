@@ -382,8 +382,7 @@ pub(crate) enum GoogResponse {
 
 const STANDALONE_GOOG_FAILED: &str = "/sign-in?error=goog";
 
-// the sign-in attempt a callback belongs to, and where its outcome is reported
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 enum CallbackFlow {
     Standalone { reconsent_for: Option<Arc<str>> },
     Oauth(BackingOauthState),
@@ -445,7 +444,6 @@ pub(super) async fn get(
         GoogResponse::Ok { state, .. } => Some(*state),
         GoogResponse::Error { state, .. } => *state,
     };
-    // only peek, so this handler knows where to report an internal error
     let flow = match &query_state {
         Some(id) => CallbackFlow::peek(&state, id).await,
         None => None,
@@ -561,7 +559,6 @@ async fn finish_callback(
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
-    // goog sign-in creates its account on demand, keyed by this email
     let allowed = userinfo.verified_email
         && match &flow {
             CallbackFlow::Standalone { .. } => {
