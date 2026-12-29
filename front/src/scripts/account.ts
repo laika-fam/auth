@@ -28,7 +28,7 @@ export async function postAccount(path: string, body?: URLSearchParams) {
   return { ok: response.ok, message };
 }
 
-// a page restored from the back-forward cache may show stale session state
+// grr bfcache
 export function reloadOnRestore() {
   const onPageShow = (event: PageTransitionEvent) => {
     if (event.persisted) {
