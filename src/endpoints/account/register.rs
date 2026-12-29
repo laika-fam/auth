@@ -57,8 +57,9 @@ pub(super) struct RegisterForm {
 
 #[axum_macros::debug_handler]
 pub(super) async fn post(
-    State(state): State<AppState>,
     _same_origin: SameOrigin,
+    State(state): State<AppState>,
+    cookies: tower_cookies::Cookies,
     Form(form): Form<RegisterForm>,
 ) -> crate::Result<Response> {
     let email = form.email.trim();
