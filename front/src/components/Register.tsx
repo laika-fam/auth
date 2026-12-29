@@ -6,6 +6,9 @@ import Status, { errorStatus, progressStatus, type StatusMessage, successStatus 
 export default function Register() {
   const insideOauth = new URLSearchParams(window.location.search).has("state");
   const [email, setEmail] = createSignal("");
+  const [givenName, setGivenName] = createSignal("");
+  const [familyName, setFamilyName] = createSignal("");
+
   const [pending, setPending] = createSignal(false);
   const [message, setMessage] = createSignal<StatusMessage | undefined>(
     insideOauth ? errorStatus("this can't be done from inside an oauth flow") : undefined,
@@ -29,19 +32,57 @@ export default function Register() {
     }
   };
 
+  // https://www.unicode.org/reports/tr35/tr35-personNames.html#cldr-person-names
+  const SURNAME_FIRST = new Set(["ja", "ko", "vi", "yue", "zh", "hu", "mn", "km", "hmn", "te"]);
+
+  const familyNameFirst = SURNAME_FIRST.has(
+    new Intl.Locale(Intl.NumberFormat().resolvedOptions().locale).language,
+  );
+
+  const givenNameEl = (
+    <label>
+      given name:{" "}
+      <input
+        type="text"
+        placeholder="Stewart Gilligan"
+        maxlength="67"
+        required
+        name="given-name"
+        autocomplete="given-name"
+        value={givenName()}
+        onInput={(event) => setGivenName(event.currentTarget.value)}
+      />
+    </label>
+  );
+  const familyNameEl = (
+    <label>
+      family name:{" "}
+      <input
+        type="text"
+        placeholder="Griffin"
+        maxlength="67"
+        required
+        name="family-name"
+        autocomplete="family-name"
+        value={familyName()}
+        onInput={(event) => setFamilyName(event.currentTarget.value)}
+      />
+    </label>
+  );
+
   return (
     <>
       <h1>register</h1>
-      {/* TODO: name field, once there is somewhere to store it */}
       <Show when={!insideOauth}>
         <form
-          style={{ display: "flex", "flex-direction": "row", gap: "4px" }}
+          style={{ display: "flex", "flex-direction": "column", gap: "4px" }}
           method="post"
           onSubmit={(event) => {
             event.preventDefault();
             void register();
           }}
         >
+          {familyNameFirst ? <>{familyNameEl}{givenNameEl}</> : <>{givenNameEl}{familyNameEl}</>}
           <label>
             email:{" "}
             <input
@@ -55,9 +96,11 @@ export default function Register() {
               onInput={(event) => setEmail(event.currentTarget.value)}
             />
           </label>
-          <button type="submit" disabled={pending()}>
-            go
-          </button>
+          <label style={{ width: "fit-content" }}>
+            <button type="submit" disabled={pending()}>
+              go
+            </button>
+          </label>
         </form>
       </Show>
       <Status message={message()} />
