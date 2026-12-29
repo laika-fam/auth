@@ -37,7 +37,7 @@ export default function SignOut() {
         {(current) => (
           <section>
             <p>
-              signed in as {current().name} ({current().email})
+              signed in as {current().name} {`<${current().email}>`}
             </p>
             <button
               type="button"
