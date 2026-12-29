@@ -12,7 +12,6 @@ diesel::define_sql_function! {
     fn coalesce(x: Nullable<Varchar>, y: Nullable<Varchar>) -> Nullable<Varchar>;
 }
 
-// stored names win; only a missing family name is filled in
 pub(crate) async fn find_or_create_user(
     db: &mut AsyncPgConnection,
     email: &str,

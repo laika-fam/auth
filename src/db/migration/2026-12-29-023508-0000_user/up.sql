@@ -3,7 +3,7 @@ create table user_
     id          uuid primary key not null default gen_random_uuid(),
     email       varchar          not null unique,
     given_name  varchar          not null,
-    -- null if goog has no family name
+    -- google has this optional
     family_name varchar          null
 );
 
