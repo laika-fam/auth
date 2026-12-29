@@ -510,7 +510,6 @@ pub(crate) async fn post(
                     picture: refresh_token_stored.picture.as_deref(),
                     locale: locale.as_deref(),
                     client_id: &refresh_token_stored.client_id,
-                    // A refresh is not an Authentication Request, so there is no nonce to echo.
                     nonce: None,
                 },
                 groups,

@@ -241,7 +241,6 @@ pub(crate) struct Session {
     pub locale: Option<Arc<str>>,
     pub scope: Arc<str>,
     pub google_access_token: Option<Arc<str>>,
-    // the goog refresh token itself stays in the google_grant table under user_id
     pub has_google_grant: bool,
     pub google_token_expiry: Option<chrono::DateTime<Utc>>,
 }
@@ -281,7 +280,6 @@ pub(crate) struct AccessToken {
     pub exp: chrono::DateTime<Utc>,
 }
 
-// references instead of Arc because this may come to/from redis
 #[derive(Debug, Insertable)]
 #[diesel(table_name = crate::db::schema::refresh_token)]
 pub(crate) struct RefreshTokenInsert<'o> {

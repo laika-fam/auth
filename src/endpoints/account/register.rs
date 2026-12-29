@@ -74,7 +74,7 @@ async fn cloudflare_add_email(
 #[derive(Debug, Deserialize)]
 pub(super) struct RegisterForm {
     email: String,
-    // only here to be rejected: oauth pending state never drives registration
+    // actually don't want this
     state: Option<String>,
 }
 
