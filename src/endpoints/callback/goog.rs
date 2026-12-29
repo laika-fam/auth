@@ -1,4 +1,4 @@
-use crate::AppState;
+use crate::{AppState, DbConnection};
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::google_grant;
 use crate::endpoints::authorize::oauth_email_allowed;
@@ -226,7 +226,7 @@ fn covers_goog_scope(scope: &str) -> bool {
 
 async fn ensure_grant(
     state: &AppState,
-    mut db: diesel_async::pooled_connection::deadpool::Object<diesel_async::AsyncPgConnection>,
+    mut db: DbConnection,
     user_id: &str,
     issued_token: Option<&str>,
     issued_scope: Option<&str>,
