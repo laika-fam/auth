@@ -41,7 +41,7 @@ struct AppState(pub(crate) Arc<AppStateInner>);
 
 pub(crate) type MokaKV<K, V> = moka::future::Cache<K, V>;
 pub(crate) type DbConnection =
-    diesel_async::pooled_connection::deadpool::Object<diesel_async::AsyncPgConnection>;
+    diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
 
 struct AppStateInner {
     pub http: reqwest::Client,
