@@ -33,11 +33,18 @@ use diesel_async::AsyncPgConnection;
 use diesel_async::pooled_connection::AsyncDieselConnectionManager;
 use diesel_async::pooled_connection::deadpool::Pool;
 use std::sync::Arc;
+use axum_extra::extract::cookie;
 
 pub(crate) const EXTREMELY_LOUD_INCORRECT_BUZZER: &str = "[\u{1d404}\u{1d417}\u{1d413}\u{1d411}\u{1d404}\u{1d40c}\u{1d404}\u{1d40b}\u{1d418} \u{1d40b}\u{1d40e}\u{1d414}\u{1d403} \u{1d408}\u{1d40d}\u{1d402}\u{1d40e}\u{1d411}\u{1d411}\u{1d404}\u{1d402}\u{1d413} \u{1d401}\u{1d414}\u{1d419}\u{1d419}\u{1d404}\u{1d411}]";
 
 #[derive(Clone)]
 struct AppState(pub(crate) Arc<AppStateInner>);
+
+impl axum::extract::FromRef<AppState> for cookie::Key {
+    fn from_ref(input: &AppState) -> Self {
+        input.cookie_signing_key.clone()
+    }
+}
 
 pub(crate) type MokaKV<K, V> = moka::future::Cache<K, V>;
 pub(crate) type DbConnection = diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
@@ -46,6 +53,8 @@ struct AppStateInner {
     pub http: reqwest::Client,
     pub issuer: url::Url,
     pub keys: Jwks,
+    // as long as cookie referents live in memory, there is no reason to not vary this key
+    pub cookie_signing_key: cookie::Key,
     pub backing_oauth_states: MokaKV<uuid::Uuid, BackingOauthState>,
     // value is the expected goog account id during the single re-consent round trip
     pub standalone_goog_states: MokaKV<uuid::Uuid, Option<Arc<str>>>,
@@ -111,6 +120,7 @@ impl AppState {
                 issuer
             },
             keys,
+            cookie_signing_key: tower_cookies::Key::generate(),
             backing_oauth_states: moka::future::Cache::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
