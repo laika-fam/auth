@@ -1,8 +1,11 @@
 use crate::AppState;
+use crate::db::schema::google_grant;
 use crate::db::schema::refresh_token;
 use crate::endpoints::authorize::CLIENTS;
 use crate::endpoints::authorize::oauth_email_allowed;
+use crate::endpoints::callback::goog::GoogleRefreshError;
 use crate::endpoints::callback::goog::fetch_userinfo;
+use crate::endpoints::callback::goog::refresh_stored_grant;
 use crate::endpoints::token_error;
 use crate::model::AccessToken;
 use crate::model::RefreshTokenInsert;
@@ -164,7 +167,6 @@ pub(crate) async fn post(
         expires_in: u64,
         scope: &'o str,
         google_access_token: Option<&'o str>,
-        google_refresh_token: Option<&'o str>,
         #[serde(with = "chrono::serde::ts_milliseconds_option")]
         google_token_expiry: Option<chrono::DateTime<Utc>>,
     }
@@ -262,7 +264,10 @@ pub(crate) async fn post(
                         picture: auth_code.session.picture.as_deref(),
                         client_id: &auth_code.client_id,
                         scope: &auth_code.session.scope,
-                        google_refresh_token: auth_code.session.google_refresh_token.as_deref(),
+                        google_grant_id: auth_code
+                            .session
+                            .has_google_grant
+                            .then_some(&*auth_code.session.user_id),
                         expires: Utc::now().add(state.refresh_token_ttl),
                     })
                     .returning(refresh_token::id)
@@ -288,7 +293,6 @@ pub(crate) async fn post(
                 expires_in: state.access_token_ttl.as_secs(),
                 scope: &auth_code.session.scope,
                 google_access_token: auth_code.session.google_access_token.as_deref(),
-                google_refresh_token: auth_code.session.google_refresh_token.as_deref(),
                 google_token_expiry: auth_code.session.google_token_expiry,
             })
             .into_response();
@@ -343,45 +347,47 @@ pub(crate) async fn post(
             let mut family_name = None::<String>;
             let mut locale = None::<String>;
 
-            if let Some(ref google_refresh_token) = refresh_token_stored.google_refresh_token {
-                #[derive(Debug, Deserialize)]
-                struct GoogleRefreshTokenGrantResponse {
-                    access_token: Arc<str>,
-                    expires_in: u64,
-                }
-
+            if let Some(grant_id) = refresh_token_stored.google_grant_id {
+                let Ok(stored_grant) = google_grant::table
+                    .select(google_grant::refresh_token)
+                    .filter(google_grant::user_id.eq(&grant_id))
+                    .first::<Option<String>>(&mut db)
+                    .await
+                else {
+                    return token_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        "could not load goog grant",
+                    );
+                };
                 drop(db);
 
                 let fetched_at = Utc::now();
 
-                let goog_resp = match state
-                    .http
-                    .post("https://oauth2.googleapis.com/token")
-                    .form(&[
-                        ("grant_type", "refresh_token"),
-                        ("refresh_token", google_refresh_token.as_str()),
-                        ("client_id", state.google_client_id.as_ref()),
-                        ("client_secret", state.google_client_secret.as_ref()),
-                    ])
-                    .send()
-                    .await
-                {
-                    Ok(response) => match response.error_for_status() {
-                        Ok(response) => response
-                            .json::<GoogleRefreshTokenGrantResponse>()
-                            .await
-                            .ok(),
-                        Err(_) => None,
-                    },
-                    Err(_) => None,
+                let refreshed = match stored_grant {
+                    Some(google_refresh_token) => {
+                        refresh_stored_grant(&state, &grant_id, &google_refresh_token).await
+                    }
+                    None => Err(GoogleRefreshError::InvalidGrant),
                 };
 
-                let Some(goog_resp) = goog_resp else {
-                    return token_error(
-                        StatusCode::BAD_REQUEST,
-                        "invalid_grant",
-                        "goog refresh token could not be renewed",
-                    );
+                let goog_resp = match refreshed {
+                    Ok(goog_resp) => goog_resp,
+                    Err(GoogleRefreshError::InvalidGrant) => {
+                        return token_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_grant",
+                            "goog refresh token could not be renewed",
+                        );
+                    }
+                    // the grant may still be good, so don't tell the client to discard it
+                    Err(GoogleRefreshError::Failed) => {
+                        return token_error(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "server_error",
+                            "goog refresh token renewal failed",
+                        );
+                    }
                 };
 
                 match fetch_userinfo(&state.http, &goog_resp.access_token).await {
@@ -508,7 +514,6 @@ pub(crate) async fn post(
                 expires_in: state.access_token_ttl.as_secs(),
                 scope: &refresh_token_stored.scope,
                 google_access_token: new_google_access_token.as_deref(),
-                google_refresh_token: refresh_token_stored.google_refresh_token.as_deref(),
                 google_token_expiry: new_google_token_expiry,
             })
             .into_response();

@@ -3,7 +3,6 @@
 mod register;
 
 use crate::AppState;
-use crate::endpoints::callback::goog::STANDALONE_SCOPE;
 use crate::endpoints::callback::goog::goog_authorize_url;
 use crate::endpoints::callback::goog::standalone_goog_cookie;
 use crate::endpoints::found_redirect;
@@ -113,8 +112,8 @@ async fn signin_goog(
     cookies: tower_cookies::Cookies,
 ) -> crate::Result<Response> {
     let state_id = uuid::Uuid::new_v4();
-    let url = goog_authorize_url(&state, STANDALONE_SCOPE, state_id)?;
-    state.standalone_goog_states.insert(state_id, ()).await;
+    let url = goog_authorize_url(&state, state_id, None)?;
+    state.standalone_goog_states.insert(state_id, None).await;
 
     cookies.add(standalone_goog_cookie(
         &state,

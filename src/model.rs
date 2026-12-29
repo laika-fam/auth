@@ -210,6 +210,8 @@ pub(crate) struct BackingOauthState {
     pub nonce: Option<Arc<str>>,
     pub code_challenge: Arc<str>,
     pub scope: Arc<str>,
+    // set only for the single re-consent round trip; holds the expected goog account id
+    pub goog_consent_for: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone)]
@@ -235,7 +237,8 @@ pub(crate) struct Session {
     pub locale: Option<Arc<str>>,
     pub scope: Arc<str>,
     pub google_access_token: Option<Arc<str>>,
-    pub google_refresh_token: Option<Arc<str>>,
+    // the goog refresh token itself stays in the google_grant table under user_id
+    pub has_google_grant: bool,
     pub google_token_expiry: Option<chrono::DateTime<Utc>>,
 }
 
@@ -284,7 +287,7 @@ pub(crate) struct RefreshTokenInsert<'o> {
     pub picture: Option<&'o str>,
     pub client_id: &'o str,
     pub scope: &'o str,
-    pub google_refresh_token: Option<&'o str>,
+    pub google_grant_id: Option<&'o str>,
     pub expires: chrono::DateTime<Utc>,
 }
 
@@ -297,5 +300,13 @@ pub(crate) struct RefreshTokenSelect {
     pub picture: Option<String>,
     pub client_id: String,
     pub scope: String,
-    pub google_refresh_token: Option<String>,
+    pub google_grant_id: Option<String>,
+}
+
+#[derive(Debug, Insertable)]
+#[diesel(table_name = crate::db::schema::google_grant)]
+pub(crate) struct GoogleGrantInsert<'o> {
+    pub user_id: &'o str,
+    pub refresh_token: &'o str,
+    pub scope: &'o str,
 }

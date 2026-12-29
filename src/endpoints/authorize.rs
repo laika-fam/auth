@@ -285,7 +285,8 @@ pub(crate) async fn get(
             state: query.state,
             code_challenge: query.code_challenge,
             nonce: query.nonce,
-            scope: query.scope.clone(),
+            scope: query.scope,
+            goog_consent_for: None,
         };
         let id = uuid::Uuid::new_v4();
         state.backing_oauth_states.insert(id, backing_state).await;

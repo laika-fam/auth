@@ -23,16 +23,16 @@ mod goog {
         State(state): State<AppState>,
         Form(form): Form<GoogForm>,
     ) -> crate::Result<Response> {
-        let Some(backing_state) = state.backing_oauth_states.get(&form.state).await else {
-            return Ok((StatusCode::BAD_REQUEST, "i don't recognize that state").into_response());
-        };
-
-        Ok(found_redirect(String::from(goog_authorize_url(
-            &state,
-            &backing_state.scope,
-            form.state,
-        )?))?
-        .into_response())
+        if let Some(backing_state) = state.backing_oauth_states.get(&form.state).await
+            // a re-consent round trip can't be restarted from here
+            && backing_state.goog_consent_for.is_none()
+        {
+            return Ok(found_redirect(String::from(goog_authorize_url(
+                &state, form.state, None,
+            )?))?
+            .into_response());
+        }
+        Ok((StatusCode::BAD_REQUEST, "i don't recognize that state").into_response())
     }
 }
 

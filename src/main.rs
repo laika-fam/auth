@@ -46,7 +46,8 @@ struct AppStateInner {
     pub issuer: Box<str>,
     pub keys: Jwks,
     pub backing_oauth_states: MokaKV<uuid::Uuid, BackingOauthState>,
-    pub standalone_goog_states: MokaKV<uuid::Uuid, ()>,
+    // value is the expected goog account id during the single re-consent round trip
+    pub standalone_goog_states: MokaKV<uuid::Uuid, Option<Arc<str>>>,
     pub sessions: MokaKV<uuid::Uuid, Arc<Session>>,
     pub session_ttl: core::time::Duration,
     pub google_client_id: Box<str>,
