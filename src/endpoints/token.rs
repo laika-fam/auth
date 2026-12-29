@@ -350,6 +350,8 @@ pub(crate) async fn post(
                     expires_in: u64,
                 }
 
+                drop(db);
+
                 let fetched_at = Utc::now();
 
                 let goog_resp = match state
@@ -412,6 +414,15 @@ pub(crate) async fn post(
                         "goog expires_in overflow",
                     );
                 }
+
+                let Ok(reacquired) = state.db_pool.get().await else {
+                    return token_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        "could not acquire database connection",
+                    );
+                };
+                db = reacquired;
             }
 
             match oauth_email_allowed(
@@ -421,7 +432,7 @@ pub(crate) async fn post(
             )
             .await
             {
-                Ok(true) => {}
+                Ok(true) => drop(db),
                 Ok(false) => {
                     let _ = diesel::delete(
                         refresh_token::table.filter(refresh_token::id.eq(refresh_token)),

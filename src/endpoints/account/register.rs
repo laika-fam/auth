@@ -115,6 +115,7 @@ pub(super) async fn post(
         .first::<(bool, bool)>(&mut db)
         .await
         .optional()?;
+    drop(db);
 
     let Some((verified, known_to_cloudflare)) = row_opt else {
         // not whitelisted
@@ -142,6 +143,7 @@ pub(super) async fn post(
     let row = passkey_whitelist::table.filter(passkey_whitelist::email.eq(email));
     match added {
         Ok(AddEmailResult::StartedVerifying(id)) => {
+            let mut db = state.db_pool.get().await.context("acquire db")?;
             diesel::update(row)
                 .set(passkey_whitelist::cloudflare_id.eq(id))
                 .execute(&mut db)
@@ -152,6 +154,7 @@ pub(super) async fn post(
             ))
         }
         Ok(AlreadyVerified) => {
+            let mut db = state.db_pool.get().await.context("acquire db")?;
             diesel::update(row)
                 .set(passkey_whitelist::verified.eq(true))
                 .execute(&mut db)
