@@ -1,8 +1,9 @@
-import solid from "eslint-plugin-solid/configs/typescript";
+import solid from "eslint-plugin-solid/configs/v2";
 import { defineConfig } from "oxlint";
 
 export default defineConfig({
   plugins: ["react", "unicorn", "typescript", "oxc", "import", "jsdoc", "jsx-a11y"],
+  settings: solid.settings,
   jsPlugins: ["eslint-plugin-solid"],
   categories: {
     correctness: "error",

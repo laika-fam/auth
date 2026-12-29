@@ -1,10 +1,8 @@
 ---
-import SignOut from "../../components/SignOut.astro";
+import SignOutPage from "../../components/SignOutPage";
 import Layout from "../../layouts/Layout.astro";
 ---
 
 <Layout title="sign out">
-  <h1>sign out</h1>
-  <SignOut />
-  <a href="/account/">back to account</a>
+  <SignOutPage client:only="solid-js" />
 </Layout>

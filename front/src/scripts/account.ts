@@ -1,14 +1,8 @@
+import { onSettled } from "solid-js";
+
 export interface AccountSession {
   name: string;
   email: string;
-}
-
-export function element(id: string) {
-  const found = document.getElementById(id);
-  if (!found) {
-    throw new Error(`missing #${id}`);
-  }
-  return found;
 }
 
 export async function currentSession(): Promise<AccountSession | undefined> {
@@ -32,4 +26,17 @@ export async function postAccount(path: string, body?: URLSearchParams) {
     // no JSON body
   }
   return { ok: response.ok, message };
+}
+
+// a page restored from the back-forward cache may show stale session state
+export function reloadOnRestore() {
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) {
+      window.location.reload();
+    }
+  };
+  onSettled(() => {
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  });
 }

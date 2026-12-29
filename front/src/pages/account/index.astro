@@ -1,9 +1,8 @@
 ---
-import SignOut from "../../components/SignOut.astro";
+import Account from "../../components/Account";
 import Layout from "../../layouts/Layout.astro";
 ---
 
 <Layout title="account">
-  <h1>account</h1>
-  <SignOut />
+  <Account client:only="solid-js" />
 </Layout>

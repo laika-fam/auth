@@ -1,33 +1,8 @@
 ---
+import ChooseSignIn from "../../components/ChooseSignIn";
 import Layout from "../../layouts/Layout.astro";
 ---
 
 <Layout>
-  <div style="display: flex; flex-direction: column">
-    <form action="/login/choice/goog" method="POST">
-      <input type="text" hidden name="state" class="state" />
-      <label>
-        <button type="submit">sign in with goog</button>
-      </label>
-    </form>
-    <label>
-      <button>sign in with passkey</button>
-    </label>
-    <label>
-      <button>sign in with email OTP</button>
-    </label>
-  </div>
+  <ChooseSignIn client:only="solid-js" />
 </Layout>
-
-<script>
-  const stateBoxes = document.getElementsByClassName("state") as HTMLCollectionOf<HTMLInputElement>;
-  for (const stateBox of stateBoxes) {
-    stateBox.value = new URLSearchParams(window.location.search).get("state") ?? "";
-  }
-</script>
-
-<style>
-  label {
-    width: fit-content;
-  }
-</style>
