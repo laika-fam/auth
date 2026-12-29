@@ -201,7 +201,6 @@ async fn main() {
             tower_http::services::ServeDir::new("./front-build")
                 .append_index_html_on_directories(true),
         )
-        .layer(tower_cookies::CookieManagerLayer::new())
         .with_state(app_state);
 
     #[expect(clippy::expect_used, reason = "we cannot proceed without a valid port")]
