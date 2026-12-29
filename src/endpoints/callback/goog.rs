@@ -10,7 +10,6 @@ use crate::endpoints::redirect_error;
 use crate::model::AnyhowBridge;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
-use crate::model::GoogleGrantInsert;
 use crate::model::SESSION_COOKIE_NAME;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
@@ -24,6 +23,7 @@ use axum::http::StatusCode;
 use core::ops::Add as _;
 use diesel::BoolExpressionMethods as _;
 use diesel::ExpressionMethods as _;
+use diesel::Insertable;
 use diesel::OptionalExtension as _;
 use diesel::QueryDsl as _;
 use diesel_async::RunQueryDsl as _;
@@ -230,6 +230,14 @@ async fn ensure_grant(
         let scope = normalize_scopes(issued_scope.unwrap_or(GOOG_SCOPE));
         if !covers_goog_scope(&scope) {
             return Ok(false);
+        }
+
+        #[derive(Debug, Insertable)]
+        #[diesel(table_name = google_grant)]
+        struct GoogleGrantInsert<'o> {
+            user_id: uuid::Uuid,
+            refresh_token: &'o str,
+            scope: &'o str,
         }
 
         diesel::insert_into(google_grant::table)

@@ -7,8 +7,6 @@ use crate::endpoints::callback::goog::fetch_userinfo;
 use crate::endpoints::callback::goog::refresh_stored_grant;
 use crate::endpoints::token_error;
 use crate::model::AccessToken;
-use crate::model::RefreshTokenInsert;
-use crate::model::RefreshTokenSelect;
 use crate::model::UserId;
 use axum::Form;
 use axum::Json;
@@ -22,6 +20,8 @@ use chrono::Utc;
 use core::ops::Add as _;
 use diesel::BoolExpressionMethods as _;
 use diesel::ExpressionMethods as _;
+use diesel::HasQuery;
+use diesel::Insertable;
 use diesel::QueryDsl as _;
 use diesel::SelectableHelper as _;
 use diesel_async::RunQueryDsl as _;
@@ -253,6 +253,20 @@ pub(crate) async fn post(
                         "could not acquire database connection",
                     );
                 };
+
+                #[derive(Debug, Insertable)]
+                #[diesel(table_name = refresh_token)]
+                struct RefreshTokenInsert<'o> {
+                    user_id: uuid::Uuid,
+                    email: &'o str,
+                    name: &'o str,
+                    picture: Option<&'o str>,
+                    client_id: &'o str,
+                    scope: &'o str,
+                    google_grant_id: Option<uuid::Uuid>,
+                    expires: chrono::DateTime<Utc>,
+                }
+
                 match diesel::insert_into(refresh_token::table)
                     .values(RefreshTokenInsert {
                         user_id: auth_code.session.user_id.0,
@@ -311,6 +325,18 @@ pub(crate) async fn post(
                     "could not acquire database connection",
                 );
             };
+
+            #[derive(Debug, HasQuery)]
+            #[diesel(table_name = refresh_token)]
+            struct RefreshTokenSelect {
+                user_id: uuid::Uuid,
+                email: String,
+                name: String,
+                picture: Option<String>,
+                client_id: String,
+                scope: String,
+                google_grant_id: Option<uuid::Uuid>,
+            }
 
             let Ok(mut refresh_token_stored) = refresh_token::table
                 .select(RefreshTokenSelect::as_select())

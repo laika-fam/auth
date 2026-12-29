@@ -1,8 +1,6 @@
 use anyhow::Context as _;
 use axum::http::StatusCode;
 use chrono::Utc;
-use diesel::HasQuery;
-use diesel::Insertable;
 use jsonwebkey::KeyUse;
 use jsonwebkey::RsaPrivate;
 use rand::SeedableRng as _;
@@ -278,37 +276,4 @@ pub(crate) struct AccessToken {
     pub groups: &'static [&'static str],
     pub scope: Arc<str>,
     pub exp: chrono::DateTime<Utc>,
-}
-
-#[derive(Debug, Insertable)]
-#[diesel(table_name = crate::db::schema::refresh_token)]
-pub(crate) struct RefreshTokenInsert<'o> {
-    pub user_id: uuid::Uuid,
-    pub email: &'o str,
-    pub name: &'o str,
-    pub picture: Option<&'o str>,
-    pub client_id: &'o str,
-    pub scope: &'o str,
-    pub google_grant_id: Option<uuid::Uuid>,
-    pub expires: chrono::DateTime<Utc>,
-}
-
-#[derive(Debug, HasQuery)]
-#[diesel(table_name = crate::db::schema::refresh_token)]
-pub(crate) struct RefreshTokenSelect {
-    pub user_id: uuid::Uuid,
-    pub email: String,
-    pub name: String,
-    pub picture: Option<String>,
-    pub client_id: String,
-    pub scope: String,
-    pub google_grant_id: Option<uuid::Uuid>,
-}
-
-#[derive(Debug, Insertable)]
-#[diesel(table_name = crate::db::schema::google_grant)]
-pub(crate) struct GoogleGrantInsert<'o> {
-    pub user_id: uuid::Uuid,
-    pub refresh_token: &'o str,
-    pub scope: &'o str,
 }
