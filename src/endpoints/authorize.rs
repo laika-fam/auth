@@ -14,6 +14,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
+use axum_extra::extract::PrivateCookieJar;
 use diesel::BoolExpressionMethods as _;
 use diesel::ExpressionMethods as _;
 use diesel::QueryDsl as _;
@@ -171,7 +172,7 @@ pub(crate) struct AuthorizeQuery {
 #[axum_macros::debug_handler]
 pub(crate) async fn get(
     State(state): State<AppState>,
-    cookies: tower_cookies::Cookies,
+    cookies: PrivateCookieJar,
     Query(query): Query<AuthorizeQuery>,
 ) -> crate::Result<Response<axum::body::Body>> {
     let redirect_uri = Arc::into_inner(query.redirect_uri)
@@ -187,7 +188,8 @@ pub(crate) async fn get(
             "unsupported_response_type",
             Some(EXTREMELY_LOUD_INCORRECT_BUZZER),
             query.state.as_deref(),
-        )?);
+            cookies,
+        ));
     }
 
     if &*query.code_challenge_method != "S256" {
@@ -196,7 +198,8 @@ pub(crate) async fn get(
             "invalid_request",
             Some(EXTREMELY_LOUD_INCORRECT_BUZZER),
             query.state.as_deref(),
-        )?);
+            cookies,
+        ));
     }
 
     let sess_id = cookies
@@ -246,7 +249,7 @@ pub(crate) async fn get(
             }
         }
 
-        return Ok(found_redirect(String::from(ret))?);
+        return Ok(found_redirect(String::from(ret), None));
     }
 
     if query.prompt == Some(PromptType::None) {
@@ -259,7 +262,7 @@ pub(crate) async fn get(
             }
         }
 
-        return Ok(found_redirect(String::from(ret))?);
+        return Ok(found_redirect(String::from(ret), None));
     }
 
     let state_id = {
@@ -277,8 +280,8 @@ pub(crate) async fn get(
         id
     };
 
-    Ok(found_redirect(format!(
-        "/oidc/choose?state={}",
-        state_id.simple()
-    ))?)
+    Ok(found_redirect(
+        format!("/oidc/choose?state={}", state_id.simple()),
+        Some(cookies),
+    ))
 }

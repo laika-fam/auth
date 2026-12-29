@@ -10,6 +10,7 @@ use axum::Form;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
+use axum_extra::extract::PrivateCookieJar;
 use chrono::Utc;
 use core::ops::Add as _;
 use diesel::ExpressionMethods as _;
@@ -59,7 +60,7 @@ pub(super) struct RegisterForm {
 pub(super) async fn post(
     _same_origin: SameOrigin,
     State(state): State<AppState>,
-    cookies: tower_cookies::Cookies,
+    cookies: PrivateCookieJar,
     Form(form): Form<RegisterForm>,
 ) -> crate::Result<Response> {
     let email = form.email.trim();

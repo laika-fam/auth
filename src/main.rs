@@ -25,6 +25,7 @@ use crate::model::ToFromAws as _;
 use axum::Router;
 use axum::routing::get;
 use axum::routing::post;
+use axum_extra::extract::cookie;
 use core::fmt::Debug;
 use core::net::Ipv6Addr;
 use core::ops::Deref;
@@ -33,7 +34,6 @@ use diesel_async::AsyncPgConnection;
 use diesel_async::pooled_connection::AsyncDieselConnectionManager;
 use diesel_async::pooled_connection::deadpool::Pool;
 use std::sync::Arc;
-use axum_extra::extract::cookie;
 
 pub(crate) const EXTREMELY_LOUD_INCORRECT_BUZZER: &str = "[\u{1d404}\u{1d417}\u{1d413}\u{1d411}\u{1d404}\u{1d40c}\u{1d404}\u{1d40b}\u{1d418} \u{1d40b}\u{1d40e}\u{1d414}\u{1d403} \u{1d408}\u{1d40d}\u{1d402}\u{1d40e}\u{1d411}\u{1d411}\u{1d404}\u{1d402}\u{1d413} \u{1d401}\u{1d414}\u{1d419}\u{1d419}\u{1d404}\u{1d411}]";
 
@@ -120,7 +120,7 @@ impl AppState {
                 issuer
             },
             keys,
-            cookie_signing_key: tower_cookies::Key::generate(),
+            cookie_signing_key: cookie::Key::generate(),
             backing_oauth_states: moka::future::Cache::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)

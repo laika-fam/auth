@@ -119,6 +119,7 @@ dependencies = [
  "sha2 0.11.3",
  "time",
  "tokio",
+ "tower-cookies",
  "tower-http",
  "url",
  "uuid",
@@ -865,8 +866,11 @@ checksum = "6d1051564d50bd034562c2205b1757823903e6bdf5f9cc4b0bb1d3d757889010"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
+ "hkdf",
+ "hmac 0.12.1",
  "percent-encoding",
  "rand 0.8.8",
+ "sha2 0.10.9",
  "subtle",
  "time",
  "version_check",
@@ -3702,6 +3706,22 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
+]
+
+[[package]]
+name = "tower-cookies"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "151b5a3e3c45df17466454bb74e9ecedecc955269bdedbf4d150dfa393b55a36"
+dependencies = [
+ "axum-core",
+ "cookie",
+ "futures-util",
+ "http",
+ "parking_lot",
+ "pin-project-lite",
+ "tower-layer",
+ "tower-service",
 ]
 
 [[package]]

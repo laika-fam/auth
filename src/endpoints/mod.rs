@@ -8,29 +8,36 @@ pub(crate) mod openid_config;
 pub(crate) mod token;
 pub(crate) mod userinfo;
 
-use anyhow::Context as _;
 use axum::Json;
 use axum::body::Body;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
+use axum::response::AppendHeaders;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
+use axum_extra::extract::PrivateCookieJar;
 use serde::Deserialize;
 use serde::Serialize;
 use std::borrow::Cow;
 
-fn found_redirect<L>(location: L) -> anyhow::Result<Response<Body>>
+fn found_redirect<L>(location: L, cookies: Option<PrivateCookieJar>) -> Response<Body>
 where
     L: AsRef<[u8]> + 'static,
 {
-    Response::builder()
-        .header(
+    #[expect(
+        clippy::expect_used,
+        reason = "too complicated to make this fallible and this is a skill issue anyway"
+    )]
+    (
+        StatusCode::FOUND,
+        AppendHeaders([(
             axum::http::header::LOCATION,
-            HeaderValue::from_maybe_shared(location).context("invalid Location header value")?,
-        )
-        .status(StatusCode::FOUND)
-        .body(Body::empty())
-        .context("invalid Location header value")
+            HeaderValue::from_maybe_shared(location).expect("invalid Location header value"),
+        )]),
+        cookies,
+        Body::empty(),
+    )
+        .into_response()
 }
 
 fn redirect_error(
@@ -38,7 +45,8 @@ fn redirect_error(
     error: &str,
     error_description: Option<&str>,
     state: Option<&str>,
-) -> anyhow::Result<Response<Body>> {
+    cookies: PrivateCookieJar,
+) -> Response<Body> {
     let mut redirect_uri = redirect_uri.into_owned();
     {
         let mut query_pairs = redirect_uri.query_pairs_mut();
@@ -50,7 +58,7 @@ fn redirect_error(
             query_pairs.append_pair("state", state);
         }
     }
-    found_redirect(String::from(redirect_uri))
+    found_redirect(String::from(redirect_uri), Some(cookies))
 }
 
 fn token_error(status: StatusCode, error: &str, error_description: &str) -> Response<Body> {

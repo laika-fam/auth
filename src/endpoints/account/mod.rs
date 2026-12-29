@@ -21,6 +21,7 @@ use axum::response::IntoResponse as _;
 use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
+use axum_extra::extract::PrivateCookieJar;
 use std::sync::Arc;
 
 fn message(status: StatusCode, message: &str) -> Response {
@@ -78,7 +79,7 @@ fn oauth_state_rejected() -> Response {
 }
 
 #[axum_macros::debug_handler]
-async fn get_session(State(state): State<AppState>, cookies: tower_cookies::Cookies) -> Response {
+async fn get_session(State(state): State<AppState>, cookies: PrivateCookieJar) -> Response {
     #[derive(serde::Serialize)]
     struct SessionInfo {
         name: Arc<str>,
@@ -109,17 +110,17 @@ async fn get_session(State(state): State<AppState>, cookies: tower_cookies::Cook
 async fn signin_goog(
     State(state): State<AppState>,
     _same_origin: SameOrigin,
-    cookies: tower_cookies::Cookies,
+    mut cookies: PrivateCookieJar,
 ) -> crate::Result<Response> {
     let state_id = uuid::Uuid::new_v4();
-    let url = goog_authorize_url(&state, state_id, None)?;
+    let url = goog_authorize_url(&state, state_id, None);
     state.standalone_goog_states.insert(state_id, None).await;
 
-    cookies.add(standalone_goog_cookie(
+    cookies = cookies.add(standalone_goog_cookie(
         &state,
         SimpleUuidBuf::from(state_id).as_ref().to_owned(),
     ));
-    let mut response = found_redirect(String::from(url))?;
+    let mut response = found_redirect(String::from(url), Some(cookies));
     *response.status_mut() = StatusCode::SEE_OTHER;
 
     Ok(response)

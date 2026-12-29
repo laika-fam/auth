@@ -22,16 +22,16 @@ mod goog {
     pub(super) async fn post(
         State(state): State<AppState>,
         Form(form): Form<GoogForm>,
-    ) -> crate::Result<Response> {
+    ) -> Response {
         if let Some(backing_state) = state.backing_oauth_states.get(&form.state).await
             && backing_state.reconsent_for.is_none()
         {
-            return Ok(found_redirect(String::from(goog_authorize_url(
-                &state, form.state, None,
-            )?))?
-            .into_response());
+            return found_redirect(
+                String::from(goog_authorize_url(&state, form.state, None)),
+                None,
+            );
         }
-        Ok((StatusCode::BAD_REQUEST, "i don't recognize that state").into_response())
+        (StatusCode::BAD_REQUEST, "i don't recognize that state").into_response()
     }
 }
 
