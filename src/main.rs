@@ -177,7 +177,7 @@ async fn main() {
         .nest("/oauth/cb", callback::router())
         .nest("/login", login::router())
         .nest("/account/api", account::router())
-        .route("/logout", get(logout::get).post(logout::post))
+        .route("/logout", post(logout::post))
         .fallback_service(
             tower_http::services::ServeDir::new("./front-build")
                 .append_index_html_on_directories(true),

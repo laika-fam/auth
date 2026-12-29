@@ -7,12 +7,10 @@ use crate::endpoints::callback::goog::STANDALONE_SCOPE;
 use crate::endpoints::callback::goog::goog_authorize_url;
 use crate::endpoints::callback::goog::standalone_goog_cookie;
 use crate::endpoints::found_redirect;
-use crate::endpoints::logout::invalidate_session;
 use crate::model::SESSION_COOKIE_NAME;
 use crate::model::SimpleUuidBuf;
 use axum::Router;
 use axum::extract::FromRequestParts;
-use axum::extract::OriginalUri;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::HeaderValue;
@@ -31,7 +29,6 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/session", get(get_session))
         .route("/goog", post(post_goog))
         .route("/register", post(register::post))
-        .route("/signout", post(post_signout))
 }
 
 fn message(status: StatusCode, message: &str) -> Response {
@@ -59,8 +56,8 @@ fn same_origin(headers: &HeaderMap, issuer: &str) -> bool {
     url::Url::parse(issuer).is_ok_and(|issuer| issuer.origin().ascii_serialization() == origin)
 }
 
-/// csrf guard; every post in this router takes it
-struct SameOrigin;
+/// csrf guard; every standalone post, including `/logout`, takes it
+pub(crate) struct SameOrigin;
 
 impl FromRequestParts<AppState> for SameOrigin {
     type Rejection = Response;
@@ -137,16 +134,6 @@ async fn post_goog(
     let mut response = found_redirect(url)?;
     *response.status_mut() = StatusCode::SEE_OTHER;
     Ok(response)
-}
-
-#[axum_macros::debug_handler]
-async fn post_signout(
-    State(state): State<AppState>,
-    _same_origin: SameOrigin,
-    cookies: tower_cookies::Cookies,
-    OriginalUri(uri): OriginalUri,
-) -> crate::Result<Response> {
-    invalidate_session(state, cookies, uri).await
 }
 
 #[cfg(test)]

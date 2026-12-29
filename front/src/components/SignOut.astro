@@ -29,7 +29,7 @@
 
   const leave = async () => {
     try {
-      const result = await postAccount("signout");
+      const result = await postAccount("/logout");
       if (result.ok) {
         window.location.replace("/account/signin/?signed_out=1");
         return;

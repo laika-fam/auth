@@ -1,4 +1,5 @@
 use crate::AppState;
+use crate::endpoints::account::SameOrigin;
 use crate::model::SESSION_COOKIE_NAME;
 use anyhow::Context as _;
 use axum::extract::OriginalUri;
@@ -31,10 +32,12 @@ fn cleared_session_cookie(uri: &axum::http::Uri) -> crate::Result<Cookie<'static
     Ok(cookie)
 }
 
-pub(crate) async fn invalidate_session(
-    state: AppState,
+#[axum_macros::debug_handler]
+pub(crate) async fn post(
+    State(state): State<AppState>,
+    _same_origin: SameOrigin,
     cookies: tower_cookies::Cookies,
-    uri: axum::http::Uri,
+    OriginalUri(uri): OriginalUri,
 ) -> crate::Result<Response<axum::body::Body>> {
     if let Some(cookie) = cookies.get(SESSION_COOKIE_NAME)
         && let Ok(sess_id) = cookie.value().parse::<uuid::Uuid>()
@@ -50,22 +53,4 @@ pub(crate) async fn invalidate_session(
         const { HeaderValue::from_static("no-store") },
     );
     Ok(response)
-}
-
-#[axum_macros::debug_handler]
-pub(crate) async fn get(
-    State(state): State<AppState>,
-    cookies: tower_cookies::Cookies,
-    OriginalUri(uri): OriginalUri,
-) -> crate::Result<Response<axum::body::Body>> {
-    invalidate_session(state, cookies, uri).await
-}
-
-#[axum_macros::debug_handler]
-pub(crate) async fn post(
-    State(state): State<AppState>,
-    cookies: tower_cookies::Cookies,
-    OriginalUri(uri): OriginalUri,
-) -> crate::Result<Response<axum::body::Body>> {
-    invalidate_session(state, cookies, uri).await
 }

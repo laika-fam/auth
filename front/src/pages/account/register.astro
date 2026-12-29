@@ -2,7 +2,7 @@
 import Layout from "../../layouts/Layout.astro";
 ---
 
-<Layout title="register">
+<Layout title="/account/api/register">
   <h1>register</h1>
   <!-- TODO: name field, once there is somewhere to store it -->
   <form id="register_form" style="display: flex; flex-direction: row; gap: 4px" method="POST">
@@ -39,7 +39,10 @@ import Layout from "../../layouts/Layout.astro";
     submit.disabled = true;
     status.textContent = "";
     try {
-      const result = await postAccount("register", new URLSearchParams({ email: emailBox.value }));
+      const result = await postAccount(
+        "/account/api/register",
+        new URLSearchParams({ email: emailBox.value }),
+      );
       status.textContent = result.message;
     } catch {
       status.textContent = "something went wrong";
