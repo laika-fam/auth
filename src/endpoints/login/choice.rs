@@ -51,9 +51,10 @@ mod email {
     use crate::AppState;
     use crate::db::schema::passkey_whitelist;
     use crate::endpoints::CloudflareResponse;
+    use crate::endpoints::login::choice::email::AddEmailResult::AlreadyVerified;
     use crate::endpoints::redirect_error;
-    use crate::model::SimpleUuidBuf;
     use anyhow::Context as _;
+    use anyhow::bail;
     use axum::Form;
     use axum::extract::State;
     use axum::http::StatusCode;
@@ -67,6 +68,55 @@ mod email {
     use serde::Serialize;
     use std::borrow::Cow;
     use std::sync::Arc;
+
+    enum AddEmailResult {
+        StartedVerifying(uuid::Uuid),
+        AlreadyVerified,
+        TooRecent,
+    }
+
+    async fn cloudflare_add_email(
+        client: &reqwest::Client,
+        cloudflare_account_id: uuid::Uuid,
+        cloudflare_api_token: &str,
+        email: &str,
+    ) -> anyhow::Result<AddEmailResult> {
+        #[derive(Debug, Serialize)]
+        struct CloudflareAddEmailBody<'e> {
+            email: &'e str,
+        }
+
+        #[derive(Debug, Deserialize)]
+        struct CloudflareAddedEmail {
+            id: uuid::Uuid,
+            verified: Option<chrono::DateTime<chrono::Utc>>,
+        }
+
+        let resp = client
+            .post(format!(
+                "https://api.cloudflare.com/client/v4/accounts/{}/email/routing/addresses",
+                cloudflare_account_id.simple()
+            ))
+            .bearer_auth(cloudflare_api_token)
+            .json(&CloudflareAddEmailBody { email })
+            .send()
+            .await?;
+
+        let resp = resp
+            .json::<CloudflareResponse<Option<CloudflareAddedEmail>>>()
+            .await?;
+        match (resp.result, resp.messages.first().map(|m| m.code)) {
+            (Some(CloudflareAddedEmail { id, verified: None }), _) => {
+                Ok(AddEmailResult::StartedVerifying(id))
+            }
+            (_, Some(2025)) => Ok(AddEmailResult::TooRecent),
+            (Some(_), _) => Ok(AlreadyVerified),
+            (r, c) => {
+                // TODO: unknown stuff
+                bail!("cf post new email: unknown combination {:?}", (r, c));
+            }
+        }
+    }
 
     #[derive(Debug, Deserialize)]
     pub(super) struct RegisterForm {
@@ -97,14 +147,18 @@ mod email {
 
         let mut db = state.db_pool.get().await.context("acquire db")?;
 
-        let verified = passkey_whitelist::table
-            .select(passkey_whitelist::verified)
+        let row_opt = passkey_whitelist::table
+            .select((
+                passkey_whitelist::verified,
+                passkey_whitelist::cloudflare_id.is_null(),
+            ))
             .filter(passkey_whitelist::email.eq(email))
-            .first::<bool>(&mut db)
+            .first::<(bool, bool)>(&mut db)
             .await
             .optional()?;
 
-        let Some(verified) = verified else {
+        let Some((verified, known_to_cloudflare)) = row_opt else {
+            // not whitelisted
             return Ok(redirect_error(
                 Cow::Borrowed(&backing_state.redirect_uri),
                 "access_denied",
@@ -114,38 +168,13 @@ mod email {
         };
 
         if !verified {
-            #[derive(Debug, Serialize)]
-            struct CloudflareAddEmailBody<'e> {
-                email: &'e str,
+            if !known_to_cloudflare {
+                todo!("call cloudflare_add_email")
+            } else {
+                todo!("tell user email has already been sent, allow second request to resend email")
             }
-
-            #[derive(Debug, Deserialize)]
-            struct CloudflareAddedEmail {
-                id: uuid::Uuid,
-            }
-
-            let Ok(r) = state
-                .http
-                .post(format!(
-                    "https://api.cloudflare.com/client/v4/accounts/{}/email/routing/addresses",
-                    state.cloudflare_account_id.simple()
-                ))
-                .bearer_auth(&state.cloudflare_api_token)
-                .json(&CloudflareAddEmailBody { email })
-                .send()
-                .await
-                .and_then(reqwest::Response::error_for_status)
-            else {
-                todo!("idk when this happens")
-                // put state back!!
-            };
-
-            let r = r.json::<CloudflareResponse<CloudflareAddedEmail>>().await?;
-            // put state back!!
-            dbg!(&r);
-
-            todo!("attempt to make email cloudflare-verified")
         }
+        // put state back!!
         todo!("check if already registered, otherwise begin registration")
     }
 }

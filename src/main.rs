@@ -150,6 +150,9 @@ impl Deref for AppState {
 
 #[tokio::main]
 async fn main() {
+    #[expect(clippy::unwrap_used, reason = "setup may panic")]
+    dotenvy::dotenv().unwrap();
+
     let app_state = AppState::new().await;
     let app = Router::new()
         .route("/.well-known/openid-configuration", get(openid_config::get))
