@@ -22,7 +22,7 @@ export default function Register() {
     try {
       const result = await postAccount(
         "/account/register",
-        new URLSearchParams({ email: trimmed }),
+        new URLSearchParams({ given_name: givenName(), family_name: familyName(), email: trimmed }),
       );
       setMessage(result.ok ? successStatus(result.message) : errorStatus(result.message));
     } catch {
@@ -83,7 +83,17 @@ export default function Register() {
             void register();
           }}
         >
-          {familyNameFirst ? <>{familyNameEl}{givenNameEl}</> : <>{givenNameEl}{familyNameEl}</>}
+          {familyNameFirst ? (
+            <>
+              {familyNameEl}
+              {givenNameEl}
+            </>
+          ) : (
+            <>
+              {givenNameEl}
+              {familyNameEl}
+            </>
+          )}
           <label>
             email:{" "}
             <input
