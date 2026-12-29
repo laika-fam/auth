@@ -16,7 +16,6 @@ export default defineConfig({
     resolve: { noExternal: ["solid-js", /^@solidjs\//, /^@astrojs\/solid-js/] },
     server: {
       proxy: {
-        // /oidc/choose is an astro page; everything else under /oidc is the backend
         "^/(?:\\.well-known/openid-configuration|oidc/(?!choose)|oauth/|logout|account/)": {
           target: "http://localhost:1989",
           changeOrigin: true,
