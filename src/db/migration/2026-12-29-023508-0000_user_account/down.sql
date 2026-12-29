@@ -1,8 +1,6 @@
-delete
-from refresh_token;
+delete from refresh_token;
 
-delete
-from google_grant;
+delete from google_grant;
 
 alter table refresh_token
     drop constraint refresh_token_google_grant_id_fkey,
@@ -17,4 +15,4 @@ alter table google_grant
 alter table refresh_token
     add foreign key (google_grant_id) references google_grant (user_id);
 
-drop table user_account;
+drop table user_;
