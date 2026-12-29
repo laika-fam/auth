@@ -1,4 +1,5 @@
 use crate::AppState;
+use crate::db::schema::passkey_whitelist;
 use crate::endpoints::account::SameOrigin;
 use crate::endpoints::account::message;
 use anyhow::Context as _;
@@ -7,8 +8,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use diesel::ExpressionMethods as _;
-use diesel::OptionalExtension as _;
 use diesel::QueryDsl as _;
+use diesel::dsl::exists;
 use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 
@@ -34,5 +35,18 @@ pub(super) async fn post(
     }
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
+    let whitelisted = diesel::select(exists(
+        passkey_whitelist::table.filter(passkey_whitelist::email.eq(email)),
+    ))
+    .get_result::<bool>(&mut db)
+    .await?;
+
+    drop(db);
+
+    if !whitelisted {
+        // not whitelisted
+        return Ok(message(StatusCode::FORBIDDEN, "see me"));
+    };
+
     todo!("if no associated user, send confirmation email")
 }
