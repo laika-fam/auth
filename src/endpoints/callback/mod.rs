@@ -1,3 +1,5 @@
+//! callback from downstream oauth providers
+
 pub(crate) mod goog;
 
 use crate::AppState;

@@ -1,7 +1,7 @@
 use crate::AppState;
 use crate::db::schema::refresh_token;
 use crate::endpoints::authorize::CLIENTS;
-use crate::endpoints::authorize::client_email_allowed;
+use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::callback::goog::fetch_userinfo;
 use crate::endpoints::token_error;
 use crate::model::AccessToken;
@@ -414,7 +414,7 @@ pub(crate) async fn post(
                 }
             }
 
-            match client_email_allowed(
+            match oauth_email_allowed(
                 &mut db,
                 &refresh_token_stored.client_id,
                 &refresh_token_stored.email,

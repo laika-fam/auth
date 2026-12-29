@@ -46,7 +46,6 @@ struct AppStateInner {
     pub issuer: Box<str>,
     pub keys: Jwks,
     pub backing_oauth_states: MokaKV<uuid::Uuid, BackingOauthState>,
-    // standalone goog sign-ins live apart from backing oauth states
     pub standalone_goog_states: MokaKV<uuid::Uuid, ()>,
     pub sessions: MokaKV<uuid::Uuid, Arc<Session>>,
     pub session_ttl: core::time::Duration,

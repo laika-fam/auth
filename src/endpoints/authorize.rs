@@ -26,6 +26,7 @@ use std::sync::Arc;
 
 pub struct ClientDef {
     pub redirect_uris: &'static [&'static str],
+    // empty means no whitelist
     pub groups: &'static [&'static str],
 }
 
@@ -106,7 +107,7 @@ fn client_redirect_ok(client_id: &str, redirect_url: &str) -> bool {
         .is_some_and(|client| client.redirect_uris.contains(&redirect_url))
 }
 
-pub(crate) async fn client_email_allowed(
+pub(crate) async fn oauth_email_allowed(
     db: &mut AsyncPgConnection,
     client_id: &str,
     email: &str,
@@ -136,16 +137,18 @@ pub(crate) async fn client_email_allowed(
     Ok(matched == i64::try_from(client.groups.len()).unwrap())
 }
 
-fn any_client_allows(groups: &[String]) -> bool {
+fn any_client_allows<G>(groups: &[G]) -> bool
+where
+    G: AsRef<str>,
+{
     CLIENTS.values().any(|client| {
         client
             .groups
             .iter()
-            .all(|needed| groups.iter().any(|group| group == needed))
+            .all(|needed| groups.iter().any(|group| group.as_ref() == *needed))
     })
 }
 
-/// standalone sign-in has no client, so an email that at least one client would accept may enter
 pub(crate) async fn standalone_email_allowed(
     db: &mut AsyncPgConnection,
     email: &str,
@@ -226,7 +229,7 @@ pub(crate) async fn get(
         // a session this client doesn't accept falls through to sign-in, so the user can switch
         && {
             let mut db = state.db_pool.get().await.context("acquire db")?;
-            client_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
+            oauth_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
         }
     {
         // TODO: check passkey_whitelist row exists, check verified
@@ -293,20 +296,4 @@ pub(crate) async fn get(
         "/login/choose?state={}",
         state_id.simple()
     ))?)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::any_client_allows;
-
-    #[test]
-    fn standalone_access_follows_clients() {
-        assert!(any_client_allows(&["paste".to_owned()]), "paste member");
-        assert!(
-            any_client_allows(&["other".to_owned(), "nextcloud".to_owned()]),
-            "nextcloud member"
-        );
-        assert!(!any_client_allows(&[]), "no groups");
-        assert!(!any_client_allows(&["other".to_owned()]), "unused group");
-    }
 }

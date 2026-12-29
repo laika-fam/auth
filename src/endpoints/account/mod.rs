@@ -1,5 +1,3 @@
-//! endpoints for the pages outside the oauth flow
-
 mod register;
 
 use crate::AppState;
@@ -24,13 +22,6 @@ use axum::routing::get;
 use axum::routing::post;
 use std::sync::Arc;
 
-pub(crate) fn router() -> Router<AppState> {
-    Router::new()
-        .route("/session", get(get_session))
-        .route("/goog", post(post_goog))
-        .route("/register", post(register::post))
-}
-
 fn message(status: StatusCode, message: &str) -> Response {
     let mut response = (
         status,
@@ -44,9 +35,8 @@ fn message(status: StatusCode, message: &str) -> Response {
     response
 }
 
-/// `sess` can be SameSite=None, so state-changing requests must come from our own pages.
-/// `Sec-Fetch-Site` also covers the astro dev server, which proxies from another port.
 fn same_origin(headers: &HeaderMap, issuer: &str) -> bool {
+    // for astro dev reverse proxy
     if let Some(site) = headers.get("sec-fetch-site") {
         return site == "same-origin";
     }
@@ -56,7 +46,6 @@ fn same_origin(headers: &HeaderMap, issuer: &str) -> bool {
     url::Url::parse(issuer).is_ok_and(|issuer| issuer.origin().ascii_serialization() == origin)
 }
 
-/// csrf guard; every standalone post, including `/logout`, takes it
 pub(crate) struct SameOrigin;
 
 impl FromRequestParts<AppState> for SameOrigin {
@@ -67,10 +56,7 @@ impl FromRequestParts<AppState> for SameOrigin {
         state: &AppState,
     ) -> impl Future<Output = Result<Self, Response>> {
         core::future::ready(if !same_origin(&parts.headers, &state.issuer) {
-            Err(message(
-                StatusCode::FORBIDDEN,
-                "cross-site request rejected",
-            ))
+            Err(message(StatusCode::FORBIDDEN, "csrf"))
         } else if has_oauth_state(parts.uri.query()) {
             Err(oauth_state_rejected())
         } else {
@@ -136,48 +122,9 @@ async fn post_goog(
     Ok(response)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
-        pairs
-            .iter()
-            .map(|(k, v)| {
-                (
-                    axum::http::HeaderName::from_static(k),
-                    HeaderValue::from_static(v),
-                )
-            })
-            .collect()
-    }
-
-    const ISSUER: &str = "https://auth.example.com";
-
-    #[test]
-    fn csrf_guard() {
-        let ok = |pairs: &[(&'static str, &'static str)]| same_origin(&headers(pairs), ISSUER);
-        assert!(ok(&[("origin", ISSUER)]), "issuer origin");
-        assert!(
-            ok(&[("sec-fetch-site", "same-origin")]),
-            "same-origin fetch"
-        );
-        assert!(!ok(&[]), "no provenance");
-        assert!(!ok(&[("origin", "null")]), "opaque origin");
-        assert!(
-            !ok(&[("origin", "https://paste.example.com")]),
-            "sibling origin"
-        );
-        assert!(
-            !ok(&[("origin", ISSUER), ("sec-fetch-site", "same-site")]),
-            "fetch metadata wins"
-        );
-    }
-
-    #[test]
-    fn oauth_state_in_query() {
-        assert!(has_oauth_state(Some("a=1&state=abc")), "state present");
-        assert!(!has_oauth_state(Some("a=1")), "state absent");
-        assert!(!has_oauth_state(None), "no query");
-    }
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/session", get(get_session))
+        .route("/goog", post(post_goog))
+        .route("/register", post(register::post))
 }

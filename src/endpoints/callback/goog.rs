@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::endpoints::authorize::client_email_allowed;
+use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
 use crate::endpoints::found_redirect;
 use crate::endpoints::redirect_error;
@@ -50,12 +50,11 @@ pub(crate) fn goog_authorize_url(
 pub(crate) const STANDALONE_SCOPE: &str = "openid email profile";
 const STANDALONE_GOOG_COOKIE_NAME: &str = "goog_state";
 
-/// ties a standalone goog state to the browser that started it
 pub(crate) fn standalone_goog_cookie(state: &AppState, value: String) -> Cookie<'static> {
     let mut cookie = Cookie::new(STANDALONE_GOOG_COOKIE_NAME, value);
     cookie.set_http_only(true);
     cookie.set_path("/oauth/cb/goog");
-    // lax still rides along on the top-level redirect back from goog
+
     cookie.set_same_site(tower_cookies::cookie::SameSite::Lax);
     if state.issuer.starts_with("https://") {
         cookie.set_secure(true);
@@ -68,13 +67,14 @@ fn take_standalone_cookie(
     cookies: &tower_cookies::Cookies,
     query_state: uuid::Uuid,
 ) -> bool {
-    let bound = cookies
+    let valid = cookies
         .get(STANDALONE_GOOG_COOKIE_NAME)
         .is_some_and(|c| c.value().parse::<uuid::Uuid>() == Ok(query_state));
-    if bound {
+    if valid {
         cookies.remove(standalone_goog_cookie(state, String::new()));
     }
-    bound
+
+    valid
 }
 
 #[derive(Debug, Deserialize)]
@@ -124,7 +124,6 @@ struct GoogleExchangeResponse {
     // token_type: Box<str>,
 }
 
-/// both the oauth and standalone flows create sessions here, sharing storage and cookie
 async fn start_session(
     state: &AppState,
     cookies: &tower_cookies::Cookies,
@@ -155,11 +154,11 @@ async fn start_session(
         ),
     });
     state.sessions.insert(session_id, session.clone()).await;
+
     let mut cookie = Cookie::new(
         SESSION_COOKIE_NAME,
         SimpleUuidBuf::from(session_id).as_ref().to_owned(),
     );
-
     cookie.set_http_only(true);
     cookie.set_expires(
         time::OffsetDateTime::from_unix_timestamp(
@@ -223,6 +222,7 @@ pub(super) async fn get(
                 return Err(anyhow::anyhow!(EXTREMELY_LOUD_INCORRECT_BUZZER))
                     .with_status_code(StatusCode::BAD_REQUEST);
             }
+
             if let Some(query_state) = query_state
                 && let Some(backing_state) = state.backing_oauth_states.remove(&query_state).await
             {
@@ -338,7 +338,7 @@ pub(super) async fn get(
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
     // goog users have no local account row; the client's whitelist is the only gate
-    if !client_email_allowed(&mut db, &backing_state.client_id, &userinfo.email).await? {
+    if !oauth_email_allowed(&mut db, &backing_state.client_id, &userinfo.email).await? {
         return Ok(redirect_error(
             Cow::Borrowed(&backing_state.redirect_uri),
             "access_denied",
@@ -346,6 +346,7 @@ pub(super) async fn get(
             backing_state.state.as_deref(),
         )?);
     }
+    drop(db);
 
     let session = start_session(
         &state,
