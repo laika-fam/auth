@@ -130,6 +130,5 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/session", get(get_session))
         .route("/sign-in/goog", post(signin_goog))
-        .route("/sign-in/goog", post(sign-in_goog))
         .route("/register", post(register::post))
 }
