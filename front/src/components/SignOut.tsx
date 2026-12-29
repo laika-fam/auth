@@ -11,35 +11,20 @@ export default function SignOut() {
   const [session, setSession] = createSignal<AccountSession>();
   const [message, setMessage] = createSignal("");
 
-  const show = async () => {
-    try {
-      const current = await currentSession();
-      if (!current) {
-        window.location.replace("/signin");
-        return;
-      }
-      setSession(current);
-    } catch {
-      setMessage("couldn't load your session");
-    }
-  };
-
-  const leave = async () => {
-    try {
-      const result = await postAccount("/logout");
-      if (result.ok) {
-        window.location.replace("/signin?signed_out=1");
-        return;
-      }
-      setMessage(result.message);
-    } catch {
-      setMessage("couldn't sign out");
-    }
-  };
-
   reloadOnRestore();
   onSettled(() => {
-    void show();
+    void (async () => {
+      try {
+        const current = await currentSession();
+        if (!current) {
+          window.location.replace("/signin");
+          return;
+        }
+        setSession(current);
+      } catch {
+        setMessage("couldn't load your session");
+      }
+    })();
   });
 
   return (
@@ -53,7 +38,18 @@ export default function SignOut() {
             <button
               type="button"
               onClick={() => {
-                void leave();
+                void (async () => {
+                  try {
+                    const result = await postAccount("/logout");
+                    if (result.ok) {
+                      window.location.replace("/signin?signed_out=1");
+                      return;
+                    }
+                    setMessage(result.message);
+                  } catch {
+                    setMessage("couldn't sign out");
+                  }
+                })();
               }}
             >
               sign out
