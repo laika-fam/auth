@@ -39,6 +39,7 @@ export default function Register() {
     new Intl.Locale(Intl.NumberFormat().resolvedOptions().locale).language,
   );
 
+  // names are not limited server-side, only whitelisted users can complete this anyway
   const givenNameEl = (
     <label>
       given name:{" "}
