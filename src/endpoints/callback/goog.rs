@@ -108,6 +108,10 @@ pub(crate) struct GoogleUserInfo {
     pub locale: Option<Arc<str>>,
 }
 
+fn non_blank(name: Option<&str>) -> Option<&str> {
+    name.map(str::trim).filter(|name| !name.is_empty())
+}
+
 pub(crate) async fn fetch_userinfo(
     http: &reqwest::Client,
     access_token: &str,
@@ -580,7 +584,9 @@ async fn finish_callback(
             "/sign-in?error=denied",
         );
     }
-    let user_id = find_or_create_user(&mut db, &userinfo.email).await?;
+    let given_name = non_blank(userinfo.given_name.as_deref()).unwrap_or(userinfo.name.trim());
+    let family_name = non_blank(userinfo.family_name.as_deref());
+    let user_id = find_or_create_user(&mut db, &userinfo.email, given_name, family_name).await?;
 
     if !ensure_grant(
         state,

@@ -1,7 +1,10 @@
 create table user_
 (
-    id    uuid primary key not null default gen_random_uuid(),
-    email varchar          not null unique
+    id          uuid primary key not null default gen_random_uuid(),
+    email       varchar          not null unique,
+    given_name  varchar          not null,
+    -- null if goog has no family name
+    family_name varchar          null
 );
 
 -- lol
