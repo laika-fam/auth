@@ -1,10 +1,12 @@
+use crate::AppState;
 use crate::db::PendingEmailKind;
 use crate::db::schema::passkey_whitelist;
 use crate::db::schema::pending_email;
+use crate::endpoints::SameOrigin;
+use crate::endpoints::cookie;
 use crate::endpoints::cookie::secure_cookies;
-use crate::endpoints::response::{found_redirect, message};
-use crate::endpoints::{SameOrigin, cookie};
-use crate::AppState;
+use crate::endpoints::response::found_redirect;
+use crate::endpoints::response::message;
 use anyhow::Context as _;
 use askama::Template as _;
 use axum::Form;
@@ -86,8 +88,8 @@ pub(super) async fn post(
     let whitelisted = diesel::select(exists(
         passkey_whitelist::table.filter(passkey_whitelist::email.eq(email)),
     ))
-        .get_result::<bool>(&mut db)
-        .await?;
+    .get_result::<bool>(&mut db)
+    .await?;
 
     if !whitelisted {
         return Ok(message(
@@ -221,7 +223,10 @@ pub(super) async fn post(
     };
 
     cookies = cookies.add({
-        let mut cookie = Cookie::new(cookie::email_id_cookie_name(&state), email_id.simple().to_string());
+        let mut cookie = Cookie::new(
+            cookie::email_id_cookie_name(&state),
+            email_id.simple().to_string(),
+        );
         cookie.set_http_only(true);
 
         cookie.set_same_site(SameSite::Lax);

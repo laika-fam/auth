@@ -72,9 +72,7 @@ async fn signin_goog(
 }
 
 // TODO: /email/otp handler will delegate back
-pub async fn email_otp() {
-
-}
+pub async fn email_otp() {}
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
