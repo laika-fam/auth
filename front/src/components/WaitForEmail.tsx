@@ -1,13 +1,19 @@
 import { createSignal, onSettled, Show } from "solid-js";
 
 import { reloadOnRestore } from "../scripts/account.ts";
-import Status, { errorStatus, progressStatus, type StatusMessage, successStatus } from "./Status.tsx";
+import Status, {
+  errorStatus,
+  progressStatus,
+  type StatusMessage,
+  successStatus,
+} from "./Status.tsx";
 
 type PendingEmailKind = "register" | "sign-in" | "manage";
 
 type PendingEmail = {
   email: string;
   kind: PendingEmailKind;
+  "successfully_consumed": boolean;
 };
 
 export default function WaitForEmail() {
@@ -34,13 +40,21 @@ export default function WaitForEmail() {
     })();
   });
 
+  const verb = {
+    register: "registration",
+    "sign-in": "login",
+    manage: "account management action",
+  };
+
   return (
     <>
       <Status message={message()} />
       <Show when={pendingEmail()}>
-        check inbox {pendingEmail()?.email} for a {pendingEmail()?.kind} type email
         <p>
-          you are waiting for an email... enter otp... or click magic link and refresh this page...
+          check <strong>{pendingEmail()?.email}</strong> for an email to confirm your {verb}
+        </p>
+        <p>
+          Enter the code,
         </p>
       </Show>
     </>

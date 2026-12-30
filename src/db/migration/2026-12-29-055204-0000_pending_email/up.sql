@@ -10,5 +10,6 @@ create table pending_email
     otp_hash    bytea                    not null,
     link_token  uuid unique              not null default gen_random_uuid(),
     attempt_no  bigint                   not null default 0,
+    successfully_consumed     boolean                  not null default false,
     expires     timestamp with time zone not null
 );

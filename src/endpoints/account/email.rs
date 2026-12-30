@@ -34,10 +34,14 @@ pub async fn get_email(
         .context(NOT_FOUND_MESSAGE)
         .with_status_code(StatusCode::BAD_REQUEST)?;
 
-    let (email, kind) = pending_email::table
-        .select((pending_email::email, pending_email::kind))
+    let (email, kind, successfully_consumed) = pending_email::table
+        .select((
+            pending_email::email,
+            pending_email::kind,
+            pending_email::successfully_consumed,
+        ))
         .filter(pending_email::id.eq(email_id))
-        .get_result::<(String, PendingEmailKind)>(&mut db)
+        .get_result::<(String, PendingEmailKind, bool)>(&mut db)
         .await
         .optional()
         .context("db call failed")?
@@ -48,11 +52,13 @@ pub async fn get_email(
     struct GetEmailResponse<'o> {
         email: &'o str,
         kind: PendingEmailKind,
+        successfully_consumed: bool,
     }
 
     Ok(Json(&GetEmailResponse {
         email: &email,
         kind,
+        successfully_consumed,
     })
     .into_response())
 }
