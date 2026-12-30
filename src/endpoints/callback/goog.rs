@@ -1,19 +1,19 @@
 use crate::AppState;
 use crate::DbConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::db::find_or_create_user;
 use crate::db::schema::google_grant;
+use crate::db::find_or_create_user;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
 use crate::endpoints::found_redirect;
 use crate::endpoints::redirect_error;
 use crate::endpoints::secure_cookies;
 use crate::endpoints::session_cookie;
-use crate::model::AuthCode;
 use crate::model::BackingOauthState;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
 use crate::model::UserId;
+use crate::model::{AccountProvenance, AuthCode};
 use anyhow::Context as _;
 use axum::Json;
 use axum::extract::Query;
@@ -598,10 +598,10 @@ async fn finish_callback(
     let family_name = non_blank(userinfo.family_name.as_deref());
     let user_id = match find_or_create_user(
         &mut db,
+        AccountProvenance::Google,
         &userinfo.email,
         given_name,
         family_name,
-        crate::db::AccountProof::Google,
     )
     .await
     {

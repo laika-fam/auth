@@ -268,3 +268,10 @@ pub(crate) struct AccessToken {
     pub scope: Arc<str>,
     pub exp: time::UtcDateTime,
 }
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum AccountProvenance {
+    Google,
+    #[expect(dead_code)]
+    Local,
+}
