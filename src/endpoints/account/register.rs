@@ -84,16 +84,7 @@ pub(super) async fn post(
         ));
     }
 
-    let already_registered = diesel::select(exists(user_::table.filter(user_::email.eq(email))))
-        .get_result::<bool>(&mut db)
-        .await?;
-
-    if already_registered {
-        return Ok(message(
-            StatusCode::CONFLICT,
-            "you are already registered at this email! you should sign in instead",
-        ));
-    }
+    // NB: user may already be registered, this will be checked when they confirm their email
 
     #[derive(Debug, Insertable)]
     #[diesel(table_name = pending_email)]
