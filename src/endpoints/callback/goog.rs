@@ -596,7 +596,14 @@ async fn finish_callback(
     }
     let given_name = non_blank(userinfo.given_name.as_deref()).unwrap_or(userinfo.name.trim());
     let family_name = non_blank(userinfo.family_name.as_deref());
-    let user_id = match find_or_create_user(&mut db, &userinfo.email, given_name, family_name).await
+    let user_id = match find_or_create_user(
+        &mut db,
+        &userinfo.email,
+        given_name,
+        family_name,
+        crate::db::AccountProof::Google,
+    )
+    .await
     {
         Ok(u) => u,
         Err(e) => return Err((e, Box::new(cookies))),
