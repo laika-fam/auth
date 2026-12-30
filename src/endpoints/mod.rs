@@ -9,7 +9,6 @@ pub(crate) mod token;
 pub(crate) mod userinfo;
 
 use crate::AppState;
-use crate::endpoints;
 use crate::model::SimpleUuidBuf;
 use axum::Json;
 use axum::body::Body;
@@ -17,8 +16,7 @@ use axum::extract::FromRequestParts;
 use axum::http::HeaderMap;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
-use axum::http::header::CACHE_CONTROL;
-use axum::http::header::ORIGIN;
+use axum::http::header;
 use axum::http::request::Parts;
 use axum::response::AppendHeaders;
 use axum::response::IntoResponse as _;
@@ -159,13 +157,9 @@ fn token_error(status: StatusCode, error: &str, error_description: &str) -> Resp
 }
 
 fn message(status: StatusCode, message: &str) -> Response {
-    let mut response = (
-        status,
-        axum::Json(serde_json::json!({ "message": message })),
-    )
-        .into_response();
+    let mut response = (status, Json(serde_json::json!({ "message": message }))).into_response();
     response.headers_mut().insert(
-        CACHE_CONTROL,
+        header::CACHE_CONTROL,
         const { HeaderValue::from_static("no-store") },
     );
     response
@@ -176,7 +170,7 @@ fn same_origin(headers: &HeaderMap, issuer: &url::Url) -> bool {
     if let Some(site) = headers.get("sec-fetch-site") {
         return site == "same-origin";
     }
-    let Some(origin) = headers.get(ORIGIN).and_then(|o| o.to_str().ok()) else {
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()) else {
         return false;
     };
     issuer.origin().ascii_serialization() == origin

@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 anyhow = "^1.0.104"
+askama = "0.16.1"
 aws-config = "^1.13"
 aws-sdk-s3 = "^1.167"
 axum = { version = "^0.8", features = ["json", "query"] }

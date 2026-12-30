@@ -6,6 +6,7 @@ use crate::db::schema::user_;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::message;
 use anyhow::Context as _;
+use askama::Template;
 use axum::Form;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -27,25 +28,29 @@ use serde::Deserialize;
 use serde::Serialize;
 use sha2::Sha256;
 
-fn register_email_body(issuer: &str, given_name: &str, otp: &str, token: uuid::Uuid) -> String {
-    let token_link = format_args!("{issuer}/register/confirm?token={}", token.simple());
-    format!("<p>
-  Hello {given_name},
-</p>
-<p>
-  You are receiving this email because someone registered using this address at <a href=\"{issuer}\">{issuer}</a>.
-  If you initiated this request, please do one of the following to continue registering:
-</p>
+fn register_email_body(
+    issuer: &str,
+    given_name: &str,
+    otp: &str,
+    token: uuid::Uuid,
+) -> anyhow::Result<String> {
+    #[derive(askama::Template)]
+    #[template(path = "register.html")]
+    struct RegisterTemplate<'o> {
+        given_name: &'o str,
+        issuer: &'o str,
+        otp: &'o str,
+        token_link: &'o str,
+    }
 
-<ol>
-  <li>Enter the following code on the registration page: <pre style=\"display: inline;\">{otp}</pre></li>
-  <li>Or, click this link in the same browser session as the registration page: <a href=\"{token_link}\">{token_link}</a></li>
-</ol>
-
-<p>
-  If you did not initiate this request, you may ignore it, and it will expire.
-  No account will be created.
-</p>")
+    RegisterTemplate {
+        given_name,
+        issuer,
+        otp,
+        token_link: &format!("{issuer}/register/confirm?token={}", token.simple()),
+    }
+    .render()
+    .context("create email text")
 }
 
 #[derive(Debug, Deserialize)]
@@ -190,7 +195,20 @@ pub(super) async fn post(
                 #[expect(clippy::unwrap_used, reason = "verified at setup")]
                 state.issuer.host_str().unwrap()
             }),
-            html: &register_email_body(state.issuer.as_str(), &form.given_name, &otp, email_token),
+            html: &match register_email_body(
+                state.issuer.as_str(),
+                &form.given_name,
+                &otp,
+                email_token,
+            ) {
+                Ok(body) => body,
+                Err(_) => {
+                    return Ok(message(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "couldn't generate your email, for some reason",
+                    ));
+                }
+            },
         })
         .send()
         .await;
