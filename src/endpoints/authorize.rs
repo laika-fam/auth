@@ -1,11 +1,11 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::group_whitelist;
-use crate::endpoints::found_redirect;
-use crate::endpoints::make_browser_id_cookie;
-use crate::endpoints::read_browser_id_cookie;
-use crate::endpoints::redirect_error;
-use crate::endpoints::session_cookie_name;
+use crate::endpoints::cookie::make_browser_id_cookie;
+use crate::endpoints::cookie::read_browser_id_cookie;
+use crate::endpoints::cookie::session_cookie_name;
+use crate::endpoints::response::found_redirect;
+use crate::endpoints::response::redirect_error;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
 use crate::model::Session;

@@ -13,7 +13,7 @@ type PendingEmailKind = "register" | "sign-in" | "manage";
 type PendingEmail = {
   email: string;
   kind: PendingEmailKind;
-  "successfully_consumed": boolean;
+  successfully_consumed: boolean;
 };
 
 export default function WaitForEmail() {
@@ -26,7 +26,7 @@ export default function WaitForEmail() {
   onSettled(() => {
     void (async () => {
       try {
-        const response = await fetch("/account/email", { cache: "no-store" });
+        const response = await fetch("/email", { cache: "no-store" });
         if (response.ok) {
           setMessage(successStatus(""));
           setPendingEmail(await response.json());
@@ -40,22 +40,44 @@ export default function WaitForEmail() {
     })();
   });
 
-  const verb = {
+  const VERB = {
     register: "registration",
     "sign-in": "login",
     manage: "account management action",
+    "": "",
   };
+
+  const linkContinuationSentence =
+    pendingEmail()?.kind === "register" ? (
+      <>Then reload this page.</>
+    ) : (
+      <>Then continue in the newly opened tab.</>
+    );
 
   return (
     <>
       <Status message={message()} />
       <Show when={pendingEmail()}>
         <p>
-          check <strong>{pendingEmail()?.email}</strong> for an email to confirm your {verb}
+          Check <strong>{pendingEmail()?.email}</strong> for an email to confirm your{" "}
+          {VERB[pendingEmail()?.kind ?? ""]}. Then do one of the following:
         </p>
-        <p>
-          Enter the code,
-        </p>
+        <ol>
+          <li>
+            <form method="post" action="/email/otp">
+              <label>
+                Enter the code from the email to continue (it looks like{" "}
+                <pre style={{ display: "inline" }}>ruby-crowned-kinglet-23</pre>):{" "}
+                <input type="text" />
+              </label>
+            </form>
+          </li>
+          <li>
+            In <strong>this browser</strong>, click the link from the email.{" "}
+            {linkContinuationSentence}
+          </li>
+        </ol>
+        Refreshing will attempt to update the status shown here.
       </Show>
     </>
   );

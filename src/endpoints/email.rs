@@ -3,13 +3,13 @@ use crate::db::PendingEmailKind;
 use crate::db::schema::pending_email;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::WithStatusCode as _;
-use crate::endpoints::account::email_id_cookie_name;
+use crate::endpoints::cookie::email_id_cookie_name;
 use anyhow::Context as _;
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum_extra::extract::PrivateCookieJar;
 use diesel::ExpressionMethods as _;
 use diesel::OptionalExtension as _;
@@ -63,6 +63,13 @@ pub async fn get_email(
     .into_response())
 }
 
+#[axum_macros::debug_handler]
+pub async fn post_email() -> crate::Result<impl IntoResponse> {
+    Ok("todo")
+}
+
 pub(crate) fn router() -> Router<AppState> {
-    Router::new().route("/", get(get_email))
+    Router::new()
+        .route("/", get(get_email))
+        .route("/", post(post_email))
 }

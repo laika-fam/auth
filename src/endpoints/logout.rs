@@ -1,7 +1,7 @@
 use crate::AppState;
 use crate::endpoints::SameOrigin;
-use crate::endpoints::session_cookie;
-use crate::endpoints::session_cookie_name;
+use crate::endpoints::cookie::session_cookie;
+use crate::endpoints::cookie::session_cookie_name;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;

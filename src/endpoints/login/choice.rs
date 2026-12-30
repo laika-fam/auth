@@ -5,8 +5,8 @@ use axum::routing::post;
 mod goog {
     use crate::AppState;
     use crate::endpoints::callback::goog::goog_authorize_url;
-    use crate::endpoints::found_redirect;
-    use crate::endpoints::read_browser_id_cookie;
+    use crate::endpoints::cookie::read_browser_id_cookie;
+    use crate::endpoints::response::found_redirect;
     use crate::endpoints::same_origin;
     use axum::Form;
     use axum::extract::State;

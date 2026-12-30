@@ -3,6 +3,15 @@
 import solidJs from "@astrojs/solid-js";
 import { defineConfig } from "astro/config";
 
+const REDIRECTS = [
+  `\\.well-known/openid-configuration`,
+  "oidc/(?!choose)",
+  "oauth/",
+  "logout",
+  "account/",
+  "email",
+];
+
 // https://astro.build/config
 export default defineConfig({
   site: process.env.DEV === "1" ? "http://localhost:1990" : "https://auth.laggy.computer",
@@ -16,7 +25,7 @@ export default defineConfig({
     resolve: { noExternal: ["solid-js", /^@solidjs\//, /^@astrojs\/solid-js/] },
     server: {
       proxy: {
-        "^/(?:\\.well-known/openid-configuration|oidc/(?!choose)|oauth/|logout|account/)": {
+        [`^/(?:${REDIRECTS.join("|")})`]: {
           target: "http://localhost:1989",
           changeOrigin: true,
         },

@@ -5,7 +5,7 @@ use crate::endpoints::authorize::CLIENTS;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::callback::goog::fetch_userinfo;
 use crate::endpoints::callback::goog::refresh_stored_grant;
-use crate::endpoints::token_error;
+use crate::endpoints::response::token_error;
 use crate::model::AccessToken;
 use crate::model::UserId;
 use axum::Form;
