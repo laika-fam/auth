@@ -91,6 +91,7 @@ pub(super) async fn post(
     struct PendingEmailInsert<'o> {
         // allow postgres default
         // id: uuid::Uuid,
+        email: &'o str,
         kind: PendingEmailKind,
         given_name: &'o str,
         family_name: &'o str,
@@ -101,12 +102,14 @@ pub(super) async fn post(
     impl<'o> PendingEmailInsert<'o> {
         fn new(
             state: &AppState,
+            email: &'o str,
             kind: PendingEmailKind,
             given_name: &'o str,
             family_name: &'o str,
             otp_hash: &'o [u8],
         ) -> Self {
             Self {
+                email,
                 kind,
                 given_name,
                 family_name,
@@ -155,6 +158,7 @@ pub(super) async fn post(
     let (email_id, email_token) = diesel::insert_into(pending_email::table)
         .values(PendingEmailInsert::new(
             &state,
+            email,
             PendingEmailKind::Register,
             &form.given_name,
             &form.family_name,
