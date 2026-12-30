@@ -193,6 +193,7 @@ pub(crate) struct BackingOauthState {
     pub nonce: Option<Arc<str>>,
     pub code_challenge: Arc<str>,
     pub scope: Arc<str>,
+    pub browser_id: uuid::Uuid,
     // go back to goog for more grants
     pub reconsent_for: Option<Arc<str>>,
 }

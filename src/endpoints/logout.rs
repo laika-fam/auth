@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::endpoints::account::SameOrigin;
+use crate::endpoints::SameOrigin;
 use crate::endpoints::session_cookie;
 use crate::endpoints::session_cookie_name;
 use axum::extract::State;

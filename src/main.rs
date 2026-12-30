@@ -55,6 +55,7 @@ struct AppStateInner {
     pub keys: Jwks,
     // as long as cookie referents live in memory, there is no reason to not vary this key
     pub cookie_signing_key: cookie::Key,
+    pub backing_oauth_state_ttl: core::time::Duration,
     pub backing_oauth_states: MokaKV<uuid::Uuid, BackingOauthState>,
     // value is the expected goog account id during the single re-consent round trip
     pub standalone_goog_states: MokaKV<uuid::Uuid, Option<Arc<str>>>,
@@ -110,6 +111,8 @@ impl AppState {
         };
 
         let session_ttl = core::time::Duration::from_secs(assert_var("SESSION_TTL"));
+        let backing_oauth_state_ttl =
+            core::time::Duration::from_secs(assert_var("BACKING_OAUTH_STATE_TTL"));
         let access_token_ttl = core::time::Duration::from_secs(assert_var("ACCESS_TOKEN_TTL"));
 
         Self(Arc::new(AppStateInner {
@@ -121,19 +124,16 @@ impl AppState {
             },
             keys,
             cookie_signing_key: cookie::Key::generate(),
+            backing_oauth_state_ttl,
             backing_oauth_states: moka::future::Cache::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
-                .time_to_live(core::time::Duration::from_secs(assert_var(
-                    "BACKING_OAUTH_STATE_TTL",
-                )))
+                .time_to_live(backing_oauth_state_ttl)
                 .build(),
             standalone_goog_states: moka::future::Cache::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
-                .time_to_live(core::time::Duration::from_secs(assert_var(
-                    "BACKING_OAUTH_STATE_TTL",
-                )))
+                .time_to_live(backing_oauth_state_ttl)
                 .build(),
             sessions: moka::future::Cache::builder()
                 .max_capacity(10_000)

@@ -2,6 +2,8 @@ use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::group_whitelist;
 use crate::endpoints::found_redirect;
+use crate::endpoints::make_browser_id_cookie;
+use crate::endpoints::read_browser_id_cookie;
 use crate::endpoints::redirect_error;
 use crate::endpoints::session_cookie_name;
 use crate::model::AuthCode;
@@ -172,7 +174,7 @@ pub(crate) struct AuthorizeQuery {
 #[axum_macros::debug_handler]
 pub(crate) async fn get(
     State(state): State<AppState>,
-    cookies: PrivateCookieJar,
+    mut cookies: PrivateCookieJar,
     Query(query): Query<AuthorizeQuery>,
 ) -> crate::Result<Response<axum::body::Body>> {
     let redirect_uri = Arc::into_inner(query.redirect_uri)
@@ -265,6 +267,10 @@ pub(crate) async fn get(
         return Ok(found_redirect(String::from(ret), None));
     }
 
+    // tabs share one id per browser, so concurrent authorizations stay valid together
+    let browser_id = read_browser_id_cookie(&state, &cookies).unwrap_or_else(uuid::Uuid::new_v4);
+    cookies = cookies.add(make_browser_id_cookie(&state, browser_id));
+
     let state_id = {
         let backing_state = BackingOauthState {
             client_id: query.client_id,
@@ -273,6 +279,7 @@ pub(crate) async fn get(
             code_challenge: query.code_challenge,
             nonce: query.nonce,
             scope: query.scope,
+            browser_id,
             reconsent_for: None,
         };
         let id = uuid::Uuid::new_v4();

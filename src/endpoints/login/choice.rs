@@ -6,10 +6,14 @@ mod goog {
     use crate::AppState;
     use crate::endpoints::callback::goog::goog_authorize_url;
     use crate::endpoints::found_redirect;
+    use crate::endpoints::read_browser_id_cookie;
+    use crate::endpoints::same_origin;
     use axum::Form;
     use axum::extract::State;
+    use axum::http::HeaderMap;
     use axum::response::IntoResponse as _;
     use axum::response::Response;
+    use axum_extra::extract::PrivateCookieJar;
     use reqwest::StatusCode;
     use serde::Deserialize;
 
@@ -21,14 +25,20 @@ mod goog {
     #[axum_macros::debug_handler]
     pub(super) async fn post(
         State(state): State<AppState>,
+        headers: HeaderMap,
+        cookies: PrivateCookieJar,
         Form(form): Form<GoogForm>,
     ) -> Response {
+        if !same_origin(&headers, &state.issuer) {
+            return (StatusCode::FORBIDDEN, "csrf").into_response();
+        }
         if let Some(backing_state) = state.backing_oauth_states.get(&form.state).await
             && backing_state.reconsent_for.is_none()
+            && read_browser_id_cookie(&state, &cookies) == Some(backing_state.browser_id)
         {
             return found_redirect(
                 String::from(goog_authorize_url(&state, form.state, None)),
-                None,
+                Some(cookies),
             );
         }
         (StatusCode::BAD_REQUEST, "i don't recognize that state").into_response()

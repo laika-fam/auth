@@ -1,7 +1,8 @@
 #[expect(unnameable_types, reason = "leave diesel codegen alone")]
 pub mod schema;
 
-use crate::model::{AccountProvenance, UserId};
+use crate::model::AccountProvenance;
+use crate::model::UserId;
 use anyhow::Context as _;
 use diesel::ExpressionMethods as _;
 use diesel::dsl::case_when;

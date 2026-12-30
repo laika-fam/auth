@@ -1,19 +1,22 @@
 use crate::AppState;
 use crate::DbConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::db::schema::google_grant;
 use crate::db::find_or_create_user;
+use crate::db::schema::google_grant;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
 use crate::endpoints::found_redirect;
+use crate::endpoints::make_browser_id_cookie;
+use crate::endpoints::read_browser_id_cookie;
 use crate::endpoints::redirect_error;
 use crate::endpoints::secure_cookies;
 use crate::endpoints::session_cookie;
+use crate::model::AccountProvenance;
+use crate::model::AuthCode;
 use crate::model::BackingOauthState;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
 use crate::model::UserId;
-use crate::model::{AccountProvenance, AuthCode};
 use anyhow::Context as _;
 use axum::Json;
 use axum::extract::Query;
@@ -82,7 +85,10 @@ fn standalone_goog_cookie_name(state: &AppState) -> &'static str {
     }
 }
 
-pub(crate) fn standalone_goog_cookie(state: &AppState, value: Cow<'static, str>) -> Cookie<'static> {
+pub(crate) fn standalone_goog_cookie(
+    state: &AppState,
+    value: Cow<'static, str>,
+) -> Cookie<'static> {
     let mut cookie = Cookie::new(standalone_goog_cookie_name(state), value);
     cookie.set_http_only(true);
 
@@ -408,6 +414,16 @@ impl CallbackFlow {
         }
     }
 
+    // standalone flows are bound by the goog_state cookie instead
+    fn browser_matches(&self, state: &AppState, cookies: &PrivateCookieJar) -> bool {
+        match self {
+            Self::Standalone { .. } => true,
+            Self::Oauth(backing_state) => {
+                read_browser_id_cookie(state, cookies) == Some(backing_state.browser_id)
+            }
+        }
+    }
+
     fn reconsent_for(&self) -> Option<&str> {
         match self {
             Self::Standalone { reconsent_for } => reconsent_for.as_deref(),
@@ -478,6 +494,9 @@ async fn finish_callback(
                     cookies,
                 ));
             };
+            if !flow.browser_matches(state, &cookies) {
+                return Ok(invalid_state(cookies));
+            }
             let (took, cookies) = take_standalone_cookie(state, cookies, query_state);
             if standalone && !took {
                 return Ok(invalid_state(cookies));
@@ -495,6 +514,9 @@ async fn finish_callback(
     let Some(flow) = flow else {
         return Ok(invalid_state(cookies));
     };
+    if !flow.browser_matches(state, &cookies) {
+        return Ok(invalid_state(cookies));
+    }
 
     let mut cookies = if standalone {
         let (took, cookies) = take_standalone_cookie(state, cookies, query_state);
@@ -645,10 +667,12 @@ async fn finish_callback(
             }
             CallbackFlow::Oauth(mut backing_state) => {
                 backing_state.reconsent_for = Some(userinfo.id);
+                let browser_id = backing_state.browser_id;
                 state
                     .backing_oauth_states
                     .insert(retry_id, backing_state)
                     .await;
+                cookies = cookies.add(make_browser_id_cookie(state, browser_id));
             }
         }
         return Ok(found_redirect(String::from(url), Some(cookies)));
