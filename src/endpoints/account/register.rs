@@ -233,9 +233,11 @@ pub(super) async fn post(
         cookie.set_http_only(true);
 
         cookie.set_same_site(SameSite::Lax);
-        cookie.set_path("/");
         if secure_cookies(&state) {
+            cookie.set_path("/");
             cookie.set_secure(true);
+        } else {
+            cookie.set_path("/account");
         }
         cookie
     });
