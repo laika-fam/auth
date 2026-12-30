@@ -1,11 +1,10 @@
 use crate::db::PendingEmailKind;
 use crate::db::schema::passkey_whitelist;
 use crate::db::schema::pending_email;
-use crate::endpoints::account;
 use crate::endpoints::cookie::secure_cookies;
 use crate::endpoints::response::{found_redirect, message};
 use crate::endpoints::{SameOrigin, cookie};
-use crate::{AppState, endpoints};
+use crate::AppState;
 use anyhow::Context as _;
 use askama::Template as _;
 use axum::Form;
