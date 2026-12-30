@@ -206,8 +206,6 @@ pub(crate) struct AuthCode {
     pub code_challenge: Arc<str>,
 }
 
-pub(crate) const SESSION_COOKIE_NAME: &str = "sess";
-
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct UserId(pub uuid::Uuid);
 

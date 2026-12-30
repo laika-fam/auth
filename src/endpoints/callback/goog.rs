@@ -7,15 +7,15 @@ use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
 use crate::endpoints::found_redirect;
 use crate::endpoints::redirect_error;
+use crate::endpoints::secure_cookies;
+use crate::endpoints::session_cookie;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
-use crate::model::SESSION_COOKIE_NAME;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
 use crate::model::UserId;
 use anyhow::Context as _;
 use axum::Json;
-use axum::extract::OriginalUri;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::http::Response;
@@ -34,9 +34,11 @@ use serde::Deserialize;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+const CALLBACK_FROM_GOOG_PATH: &str = "/oauth/cb/goog";
+
 pub(crate) fn redirect_url_from_goog(state: &AppState) -> url::Url {
     #[expect(clippy::unwrap_used, reason = "valid by inspection")]
-    state.issuer.join("/oauth/cb/goog").unwrap()
+    state.issuer.join(CALLBACK_FROM_GOOG_PATH).unwrap()
 }
 
 // every account shares one grant across clients, so google is always asked for the same scopes
@@ -72,16 +74,24 @@ pub(crate) fn goog_authorize_url(
     url
 }
 
-const STANDALONE_GOOG_COOKIE_NAME: &str = "goog_state";
+fn standalone_goog_cookie_name(state: &AppState) -> &'static str {
+    if secure_cookies(state) {
+        "__Host-goog_state"
+    } else {
+        "goog_state"
+    }
+}
 
-pub(crate) fn standalone_goog_cookie(state: &AppState, value: String) -> Cookie<'static> {
-    let mut cookie = Cookie::new(STANDALONE_GOOG_COOKIE_NAME, value);
+pub(crate) fn standalone_goog_cookie(state: &AppState, value: Cow<'static, str>) -> Cookie<'static> {
+    let mut cookie = Cookie::new(standalone_goog_cookie_name(state), value);
     cookie.set_http_only(true);
-    cookie.set_path("/oauth/cb/goog");
 
     cookie.set_same_site(SameSite::Lax);
-    if state.issuer.scheme() == "https" {
+    if secure_cookies(state) {
+        cookie.set_path("/");
         cookie.set_secure(true);
+    } else {
+        cookie.set_path(CALLBACK_FROM_GOOG_PATH);
     }
     cookie
 }
@@ -92,10 +102,10 @@ fn take_standalone_cookie(
     query_state: uuid::Uuid,
 ) -> (bool, PrivateCookieJar) {
     let valid = cookies
-        .get(STANDALONE_GOOG_COOKIE_NAME)
+        .get(standalone_goog_cookie_name(state))
         .is_some_and(|c| c.value().parse::<uuid::Uuid>() == Ok(query_state));
     if valid {
-        cookies = cookies.remove(standalone_goog_cookie(state, String::new()));
+        cookies = cookies.remove(standalone_goog_cookie(state, Cow::Borrowed("")));
     }
 
     (valid, cookies)
@@ -319,14 +329,9 @@ struct GoogleExchangeResponse {
     // token_type: Box<str>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shared by both callback paths, this is really giga"
-)]
 async fn start_session(
     state: &AppState,
     mut cookies: PrivateCookieJar,
-    uri: &axum::http::Uri,
     user_id: UserId,
     userinfo: GoogleUserInfo,
     tokens: GoogleExchangeResponse,
@@ -352,26 +357,11 @@ async fn start_session(
     });
     state.sessions.insert(session_id, session.clone()).await;
 
-    let mut cookie = Cookie::new(
-        SESSION_COOKIE_NAME,
-        SimpleUuidBuf::from(session_id).as_ref().to_owned(),
+    let mut cookie = session_cookie(
+        state,
+        Cow::Owned(SimpleUuidBuf::from(session_id).as_ref().to_owned()),
     );
-    cookie.set_http_only(true);
     cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
-    cookie.set_path("/");
-
-    if uri.scheme() == Some(&axum::http::uri::Scheme::HTTPS) {
-        #[expect(clippy::expect_used)]
-        cookie.set_domain(
-            uri.host()
-                .expect("there is a host part of an HTTP request URI")
-                .to_owned(),
-        );
-        cookie.set_secure(true);
-        cookie.set_same_site(SameSite::None);
-    } else {
-        cookie.set_same_site(SameSite::Lax);
-    }
 
     cookies = cookies.add(cookie);
     (Ok(session), cookies)
@@ -466,47 +456,10 @@ fn invalid_state(cookies: PrivateCookieJar) -> Response<axum::body::Body> {
         .into_response()
 }
 
-#[axum_macros::debug_handler]
-pub(super) async fn get(
-    State(state): State<AppState>,
-    cookies: PrivateCookieJar,
-    Query(query): Query<GoogResponse>,
-    uri: OriginalUri,
-) -> Response<axum::body::Body> {
-    let query_state = match &query {
-        GoogResponse::Ok { state, .. } => Some(*state),
-        GoogResponse::Error { state, .. } => *state,
-    };
-    let flow = match &query_state {
-        Some(id) => CallbackFlow::peek(&state, id).await,
-        None => None,
-    };
-
-    match finish_callback(&state, cookies, query, &uri, flow.clone()).await {
-        Ok(p) => p,
-        Err((err, cookies)) => {
-            eprintln!("goog callback error: {err:#}");
-            let message = "goog sign-in failed";
-            match flow {
-                Some(flow) => flow.reject(
-                    "server_error",
-                    Some(message),
-                    STANDALONE_GOOG_FAILED_URL,
-                    *cookies,
-                ),
-                None => {
-                    redirect_error_response(StatusCode::INTERNAL_SERVER_ERROR, message, *cookies)
-                }
-            }
-        }
-    }
-}
-
 async fn finish_callback(
     state: &AppState,
     cookies: PrivateCookieJar,
     query: GoogResponse,
-    uri: &OriginalUri,
     flow: Option<CallbackFlow>,
 ) -> Result<Response<axum::body::Body>, (anyhow::Error, Box<PrivateCookieJar>)> {
     let standalone = matches!(flow, Some(CallbackFlow::Standalone { .. }));
@@ -680,7 +633,7 @@ async fn finish_callback(
                     .await;
                 cookies = cookies.add(standalone_goog_cookie(
                     state,
-                    SimpleUuidBuf::from(retry_id).as_ref().to_owned(),
+                    Cow::Owned(SimpleUuidBuf::from(retry_id).as_ref().to_owned()),
                 ));
             }
             CallbackFlow::Oauth(mut backing_state) => {
@@ -701,7 +654,6 @@ async fn finish_callback(
     let (session, cookies) = start_session(
         state,
         cookies,
-        uri,
         user_id,
         userinfo,
         tokens,
@@ -742,4 +694,39 @@ async fn finish_callback(
         }
     }
     Ok(found_redirect(String::from(redirect_url), Some(cookies)))
+}
+
+#[axum_macros::debug_handler]
+pub(super) async fn get(
+    State(state): State<AppState>,
+    cookies: PrivateCookieJar,
+    Query(query): Query<GoogResponse>,
+) -> Response<axum::body::Body> {
+    let query_state = match &query {
+        GoogResponse::Ok { state, .. } => Some(*state),
+        GoogResponse::Error { state, .. } => *state,
+    };
+    let flow = match &query_state {
+        Some(id) => CallbackFlow::peek(&state, id).await,
+        None => None,
+    };
+
+    match finish_callback(&state, cookies, query, flow.clone()).await {
+        Ok(p) => p,
+        Err((err, cookies)) => {
+            eprintln!("goog callback error: {err:#}");
+            let message = "goog sign-in failed";
+            match flow {
+                Some(flow) => flow.reject(
+                    "server_error",
+                    Some(message),
+                    STANDALONE_GOOG_FAILED_URL,
+                    *cookies,
+                ),
+                None => {
+                    redirect_error_response(StatusCode::INTERNAL_SERVER_ERROR, message, *cookies)
+                }
+            }
+        }
+    }
 }

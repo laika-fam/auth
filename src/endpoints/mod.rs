@@ -8,6 +8,7 @@ pub(crate) mod openid_config;
 pub(crate) mod token;
 pub(crate) mod userinfo;
 
+use crate::AppState;
 use axum::Json;
 use axum::body::Body;
 use axum::http::HeaderValue;
@@ -16,9 +17,37 @@ use axum::response::AppendHeaders;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
 use axum_extra::extract::PrivateCookieJar;
+use axum_extra::extract::cookie::Cookie;
+use axum_extra::extract::cookie::SameSite;
 use serde::Deserialize;
 use serde::Serialize;
 use std::borrow::Cow;
+
+fn secure_cookies(state: &AppState) -> bool {
+    state.issuer.scheme() == "https"
+}
+
+fn session_cookie_name(state: &AppState) -> &'static str {
+    if secure_cookies(state) {
+        "__Host-sess"
+    } else {
+        "sess"
+    }
+}
+
+fn session_cookie(state: &AppState, value: Cow<'static, str>) -> Cookie<'static> {
+    let mut cookie = Cookie::new(session_cookie_name(state), value);
+    cookie.set_http_only(true);
+    cookie.set_path("/");
+
+    if secure_cookies(state) {
+        cookie.set_secure(true);
+        cookie.set_same_site(SameSite::None);
+    } else {
+        cookie.set_same_site(SameSite::Lax);
+    }
+    cookie
+}
 
 fn found_redirect<L>(location: L, cookies: Option<PrivateCookieJar>) -> Response<Body>
 where

@@ -3,9 +3,9 @@ use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::group_whitelist;
 use crate::endpoints::found_redirect;
 use crate::endpoints::redirect_error;
+use crate::endpoints::session_cookie_name;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
-use crate::model::SESSION_COOKIE_NAME;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
 use anyhow::Context as _;
@@ -203,7 +203,7 @@ pub(crate) async fn get(
     }
 
     let sess_id = cookies
-        .get(SESSION_COOKIE_NAME)
+        .get(session_cookie_name(&state))
         .map(|c| c.value().parse::<uuid::Uuid>());
 
     if let Some(Ok(sess_id)) = sess_id

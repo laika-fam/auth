@@ -2,11 +2,12 @@
 
 mod register;
 
+use std::borrow::Cow;
 use crate::AppState;
 use crate::endpoints::callback::goog::goog_authorize_url;
 use crate::endpoints::callback::goog::standalone_goog_cookie;
 use crate::endpoints::found_redirect;
-use crate::model::SESSION_COOKIE_NAME;
+use crate::endpoints::session_cookie_name;
 use crate::model::SimpleUuidBuf;
 use axum::Router;
 use axum::extract::FromRequestParts;
@@ -87,7 +88,7 @@ async fn get_session(State(state): State<AppState>, cookies: PrivateCookieJar) -
     }
 
     if let Some(sess_id) = cookies
-        .get(SESSION_COOKIE_NAME)
+        .get(session_cookie_name(&state))
         .and_then(|c| c.value().parse::<uuid::Uuid>().ok())
         && let Some(session) = state.sessions.get(&sess_id).await
     {
@@ -118,7 +119,7 @@ async fn signin_goog(
 
     cookies = cookies.add(standalone_goog_cookie(
         &state,
-        SimpleUuidBuf::from(state_id).as_ref().to_owned(),
+        Cow::Owned(SimpleUuidBuf::from(state_id).as_ref().to_owned()),
     ));
     let mut response = found_redirect(String::from(url), Some(cookies));
     *response.status_mut() = StatusCode::SEE_OTHER;
