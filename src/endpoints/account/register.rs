@@ -2,9 +2,9 @@ use crate::AppState;
 use crate::db::PendingEmailKind;
 use crate::db::schema::passkey_whitelist;
 use crate::db::schema::pending_email;
-use crate::endpoints::{found_redirect, SameOrigin};
-use crate::endpoints::message;
 use crate::endpoints::secure_cookies;
+use crate::endpoints::{SameOrigin, found_redirect};
+use crate::endpoints::{account, message};
 use anyhow::Context as _;
 use askama::Template as _;
 use axum::Form;
@@ -58,14 +58,6 @@ fn register_email_body(
     }
     .render()
     .context("create email text")
-}
-
-fn email_id_cookie_name(state: &AppState) -> &'static str {
-    if secure_cookies(state) {
-        "__Host-email_id"
-    } else {
-        "email_id"
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -229,7 +221,7 @@ pub(super) async fn post(
     };
 
     cookies = cookies.add({
-        let mut cookie = Cookie::new(email_id_cookie_name(&state), email_id.simple().to_string());
+        let mut cookie = Cookie::new(account::email_id_cookie_name(&state), email_id.simple().to_string());
         cookie.set_http_only(true);
 
         cookie.set_same_site(SameSite::Lax);

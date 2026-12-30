@@ -1,5 +1,4 @@
 use anyhow::Context as _;
-use axum::http::StatusCode;
 use jsonwebkey::KeyUse;
 use jsonwebkey::RsaPrivate;
 use rand::SeedableRng as _;
@@ -9,41 +8,6 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
-
-pub(crate) type Result<T> = core::result::Result<T, AnyhowBridge>;
-
-#[derive(Debug)]
-pub(crate) struct AnyhowBridge(Box<(anyhow::Error, StatusCode)>);
-
-impl core::fmt::Display for AnyhowBridge {
-    #[inline]
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        self.0.0.fmt(f)
-    }
-}
-
-impl<T> From<T> for AnyhowBridge
-where
-    T: Into<anyhow::Error>,
-{
-    #[inline]
-    fn from(value: T) -> Self {
-        Self(Box::new((value.into(), StatusCode::INTERNAL_SERVER_ERROR)))
-    }
-}
-
-impl axum::response::IntoResponse for AnyhowBridge {
-    #[inline]
-    fn into_response(self) -> axum::response::Response {
-        (
-            self.0.1,
-            axum::Json(serde_json::json!({
-                "error": self.0.0.to_string(),
-            })),
-        )
-            .into_response()
-    }
-}
 
 pub(crate) trait ToFromAws: Sized + Serialize + DeserializeOwned {
     const S3_KEY: &'static str;

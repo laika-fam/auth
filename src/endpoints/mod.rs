@@ -195,7 +195,7 @@ impl FromRequestParts<AppState> for SameOrigin {
     fn from_request_parts(
         parts: &mut Parts,
         state: &AppState,
-    ) -> impl Future<Output = Result<Self, Response>> {
+    ) -> impl Future<Output = core::result::Result<Self, Response>> {
         core::future::ready(if !same_origin(&parts.headers, &state.issuer) {
             Err(message(StatusCode::FORBIDDEN, "csrf"))
         } else if has_oauth_state(parts.uri.query()) {
@@ -220,4 +220,46 @@ pub struct CloudflareMessage {
     // message: String,
     // documentation_url: Option<String>,
     // source?: { pointer?: string },
+}
+
+pub(crate) type Result<T> = core::result::Result<T, AnyhowBridge>;
+
+#[derive(Debug)]
+pub(crate) struct AnyhowBridge(anyhow::Error, StatusCode);
+
+impl core::fmt::Display for AnyhowBridge {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<T> From<T> for AnyhowBridge
+where
+    T: Into<anyhow::Error>,
+{
+    #[inline]
+    fn from(value: T) -> Self {
+        Self(value.into(), StatusCode::INTERNAL_SERVER_ERROR)
+    }
+}
+
+impl axum::response::IntoResponse for AnyhowBridge {
+    #[inline]
+    fn into_response(self) -> Response {
+        message(self.1, &self.0.to_string())
+    }
+}
+
+trait WithStatusCode<T>
+where
+    T: Sized,
+{
+    fn with_status_code(self, status_code: StatusCode) -> Result<T>;
+}
+
+impl<T> WithStatusCode<T> for anyhow::Result<T> {
+    fn with_status_code(self, status_code: StatusCode) -> Result<T> {
+        self.map_err(|e| AnyhowBridge(e, status_code))
+    }
 }

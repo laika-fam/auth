@@ -11,6 +11,7 @@ use diesel::sql_types::Varchar;
 use diesel::upsert::excluded;
 use diesel_async::AsyncPgConnection;
 use diesel_async::RunQueryDsl as _;
+use serde::Serialize;
 
 diesel::define_sql_function! {
     fn coalesce(x: Nullable<Varchar>, y: Nullable<Varchar>) -> Nullable<Varchar>;
@@ -88,7 +89,8 @@ pub(crate) async fn find_or_create_user(
     id.map(UserId).context("find or create user account")
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, diesel_derive_enum::DbEnum)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, diesel_derive_enum::DbEnum)]
+#[serde(rename_all = "kebab-case")]
 #[db_enum(existing_type_path = "crate::db::schema::sql_types::PendingEmailKind")]
 #[db_enum(value_style = "kebab-case")]
 pub(crate) enum PendingEmailKind {

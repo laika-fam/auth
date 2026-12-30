@@ -1,0 +1,60 @@
+use crate::AppState;
+use crate::db::PendingEmailKind;
+use crate::db::schema::pending_email;
+use crate::endpoints::SameOrigin;
+use crate::endpoints::WithStatusCode as _;
+use crate::endpoints::account::email_id_cookie_name;
+use anyhow::Context as _;
+use axum::Json;
+use axum::Router;
+use axum::extract::State;
+use axum::response::IntoResponse;
+use axum::routing::get;
+use axum_extra::extract::PrivateCookieJar;
+use diesel::ExpressionMethods as _;
+use diesel::OptionalExtension as _;
+use diesel::QueryDsl as _;
+use diesel_async::RunQueryDsl as _;
+use reqwest::StatusCode;
+use serde::Serialize;
+
+#[axum_macros::debug_handler]
+pub async fn get_email(
+    State(state): State<AppState>,
+    _: SameOrigin,
+    cookies: PrivateCookieJar,
+) -> crate::Result<impl IntoResponse> {
+    let mut db = state.db_pool.get().await.context("acquire db")?;
+
+    let email_id = cookies
+        .get(email_id_cookie_name(&state))
+        .and_then(|c| c.value().parse::<uuid::Uuid>().ok())
+        .context("not sure what email you're talking about")
+        .with_status_code(StatusCode::BAD_REQUEST)?;
+
+    let (email, kind) = pending_email::table
+        .select((pending_email::email, pending_email::kind))
+        .filter(pending_email::id.eq(email_id))
+        .get_result::<(String, PendingEmailKind)>(&mut db)
+        .await
+        .optional()
+        .context("db call failed")?
+        .context("not sure what email you're talking about")
+        .with_status_code(StatusCode::BAD_REQUEST)?;
+
+    #[derive(Debug, Serialize)]
+    struct GetEmailResponse<'o> {
+        email: &'o str,
+        kind: PendingEmailKind,
+    }
+
+    Ok(Json(&GetEmailResponse {
+        email: &email,
+        kind,
+    })
+    .into_response())
+}
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/", get(get_email))
+}

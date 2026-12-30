@@ -5,7 +5,7 @@ mod endpoints;
 mod model;
 mod serde;
 
-pub(crate) use model::Result;
+pub(crate) use endpoints::Result;
 
 use crate::endpoints::account;
 use crate::endpoints::authorize;

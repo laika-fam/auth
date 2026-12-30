@@ -1,14 +1,15 @@
 //! login independent of OIDC (but can share sessions)
 
 mod register;
+pub mod email;
 
 use crate::AppState;
-use crate::endpoints::SameOrigin;
 use crate::endpoints::callback::goog::goog_authorize_url;
 use crate::endpoints::callback::goog::standalone_goog_cookie;
 use crate::endpoints::found_redirect;
 use crate::endpoints::message;
 use crate::endpoints::session_cookie_name;
+use crate::endpoints::{SameOrigin, secure_cookies};
 use crate::model::SimpleUuidBuf;
 use axum::Router;
 use axum::extract::State;
@@ -22,6 +23,14 @@ use axum::routing::post;
 use axum_extra::extract::PrivateCookieJar;
 use std::borrow::Cow;
 use std::sync::Arc;
+
+fn email_id_cookie_name(state: &AppState) -> &'static str {
+    if secure_cookies(state) {
+        "__Host-email_id"
+    } else {
+        "email_id"
+    }
+}
 
 #[axum_macros::debug_handler]
 async fn get_session(State(state): State<AppState>, cookies: PrivateCookieJar) -> Response {
@@ -76,4 +85,5 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/session", get(get_session))
         .route("/sign-in/goog", post(signin_goog))
         .route("/register", post(register::post))
+        .nest("/email", email::router())
 }
