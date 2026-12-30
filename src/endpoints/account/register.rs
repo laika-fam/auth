@@ -200,7 +200,7 @@ pub(super) async fn post(
                 state.issuer.host_str().unwrap()
             }),
             html: &match register_email_body(
-                state.issuer.as_str(),
+                &state.issuer,
                 &form.given_name,
                 &otp,
                 email_token,
