@@ -25,6 +25,9 @@ export default function Register() {
         new URLSearchParams({ given_name: givenName(), family_name: familyName(), email: trimmed }),
       );
       setMessage(result.ok ? successStatus(result.message) : errorStatus(result.message));
+      if (result.ok && result.location) {
+        window.location.assign(result.location);
+      }
     } catch {
       setMessage(errorStatus("something went wrong"));
     } finally {
