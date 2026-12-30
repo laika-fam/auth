@@ -175,7 +175,7 @@ pub(crate) struct AuthCode {
 pub(crate) struct UserId(pub uuid::Uuid);
 
 impl Serialize for UserId {
-    fn serialize<S>(&self, serializer: S) -> core::result::Result<S::Ok, S::Error>
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
     {
