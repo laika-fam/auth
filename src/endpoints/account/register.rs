@@ -29,7 +29,7 @@ use serde::Serialize;
 use sha2::Sha256;
 
 fn register_email_body(
-    issuer: &str,
+    issuer: &url::Url,
     given_name: &str,
     otp: &str,
     token: uuid::Uuid,
@@ -43,11 +43,15 @@ fn register_email_body(
         token_link: &'o str,
     }
 
+    #[expect(clippy::expect_used, reason = "valid by inspection")]
     RegisterTemplate {
         given_name,
-        issuer,
+        issuer: issuer.as_str(),
         otp,
-        token_link: &format!("{issuer}/register/confirm?token={}", token.simple()),
+        token_link: issuer
+            .join(&format!("/register/confirm?token={}", token.simple()))
+            .expect("this is clearly a valid path")
+            .as_str(),
     }
     .render()
     .context("create email text")
