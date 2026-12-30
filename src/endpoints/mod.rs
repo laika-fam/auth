@@ -100,7 +100,7 @@ where
     (
         StatusCode::FOUND,
         AppendHeaders([(
-            axum::http::header::LOCATION,
+            header::LOCATION,
             HeaderValue::from_maybe_shared(location).expect("invalid Location header value"),
         )]),
         cookies,
@@ -146,11 +146,11 @@ fn token_error(status: StatusCode, error: &str, error_description: &str) -> Resp
     )
         .into_response();
     response.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
+        header::CACHE_CONTROL,
         const { HeaderValue::from_static("no-store") },
     );
     response.headers_mut().insert(
-        axum::http::header::PRAGMA,
+        header::PRAGMA,
         const { HeaderValue::from_static("no-cache") },
     );
     response
