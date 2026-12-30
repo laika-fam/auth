@@ -26,10 +26,12 @@ pub async fn get_email(
 ) -> crate::Result<impl IntoResponse> {
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
+    const NOT_FOUND_MESSAGE: &str = "you have no pending email, or it was already answered";
+
     let email_id = cookies
         .get(email_id_cookie_name(&state))
         .and_then(|c| c.value().parse::<uuid::Uuid>().ok())
-        .context("not sure what email you're talking about")
+        .context(NOT_FOUND_MESSAGE)
         .with_status_code(StatusCode::BAD_REQUEST)?;
 
     let (email, kind) = pending_email::table
@@ -39,7 +41,7 @@ pub async fn get_email(
         .await
         .optional()
         .context("db call failed")?
-        .context("not sure what email you're talking about")
+        .context(NOT_FOUND_MESSAGE)
         .with_status_code(StatusCode::BAD_REQUEST)?;
 
     #[derive(Debug, Serialize)]
