@@ -31,7 +31,6 @@ allen's
 allpahuayo
 alor
 alpine
-alström's
 altai
 altamira
 amami
@@ -508,7 +507,6 @@ bushveld
 bushy-crested
 butterfly
 buzzing
-böhm's
 caatinga
 cabanis's
 cabot's
@@ -1026,7 +1024,6 @@ fulvous-vented
 furtive
 fuscous
 fynbos
-fülleborn's
 gabar
 gabela
 gabon
@@ -1216,7 +1213,6 @@ gundlach's
 gunnison
 gurney's
 guttulate
-güldenstädt's
 hadada
 hainan
 hair-crested
@@ -1421,7 +1417,6 @@ kori
 kosrae
 kozlov's
 kretschmer's
-krüper's
 kuhl's
 kungwe
 kurdish
@@ -1539,7 +1534,6 @@ luzon
 lyall's
 lynes's
 lyre-tailed
-lühder's
 maasai
 macaroni
 maccoa
@@ -2307,7 +2301,6 @@ rusty-winged
 ruvu
 rwenzori
 ryukyu
-rüppell's
 sabah
 sabine's
 sabota
@@ -2488,7 +2481,6 @@ sind
 singing
 sira
 sirkeer
-sjöstedt's
 sladen's
 slate-colored
 slate-throated
