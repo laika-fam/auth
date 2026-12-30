@@ -2,8 +2,9 @@ use crate::AppState;
 use crate::db::PendingEmailKind;
 use crate::db::schema::passkey_whitelist;
 use crate::db::schema::pending_email;
-use crate::endpoints::SameOrigin;
+use crate::endpoints::{found_redirect, SameOrigin};
 use crate::endpoints::message;
+use crate::endpoints::secure_cookies;
 use anyhow::Context as _;
 use askama::Template as _;
 use axum::Form;
@@ -11,11 +12,14 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum_extra::extract::PrivateCookieJar;
+use axum_extra::extract::cookie::Cookie;
+use axum_extra::extract::cookie::SameSite;
 use core::ops::Add as _;
 use diesel::ExpressionMethods as _;
 use diesel::Insertable;
 use diesel::QueryDsl as _;
 use diesel::dsl::exists;
+use diesel_async::AsyncConnection as _;
 use diesel_async::RunQueryDsl as _;
 use hmac::Hmac;
 use hmac::KeyInit as _;
@@ -56,6 +60,14 @@ fn register_email_body(
     .context("create email text")
 }
 
+fn email_id_cookie_name(state: &AppState) -> &'static str {
+    if secure_cookies(state) {
+        "__Host-email_id"
+    } else {
+        "email_id"
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub(super) struct RegisterForm {
     email: String,
@@ -67,7 +79,7 @@ pub(super) struct RegisterForm {
 pub(super) async fn post(
     _same_origin: SameOrigin,
     State(state): State<AppState>,
-    cookies: PrivateCookieJar,
+    mut cookies: PrivateCookieJar,
     Form(form): Form<RegisterForm>,
 ) -> crate::Result<Response> {
     let email = form.email.trim();
@@ -82,8 +94,8 @@ pub(super) async fn post(
     let whitelisted = diesel::select(exists(
         passkey_whitelist::table.filter(passkey_whitelist::email.eq(email)),
     ))
-    .get_result::<bool>(&mut db)
-    .await?;
+        .get_result::<bool>(&mut db)
+        .await?;
 
     if !whitelisted {
         return Ok(message(
@@ -163,60 +175,70 @@ pub(super) async fn post(
         digest.finalize().into_bytes()
     };
 
-    let (email_id, email_token) = diesel::insert_into(pending_email::table)
-        .values(PendingEmailInsert::new(
-            &state,
-            email,
-            PendingEmailKind::Register,
-            &form.given_name,
-            &form.family_name,
-            otp_hash.as_ref(),
-        ))
-        .returning((pending_email::id, pending_email::link_token))
-        .get_result::<(uuid::Uuid, uuid::Uuid)>(&mut db)
-        .await?;
+    let Ok(email_id) = db
+        .transaction(async |mut txn| {
+            let (email_id, email_token) = diesel::insert_into(pending_email::table)
+                .values(PendingEmailInsert::new(
+                    &state,
+                    email,
+                    PendingEmailKind::Register,
+                    &form.given_name,
+                    &form.family_name,
+                    otp_hash.as_ref(),
+                ))
+                .returning((pending_email::id, pending_email::link_token))
+                .get_result::<(uuid::Uuid, uuid::Uuid)>(&mut txn)
+                .await?;
 
-    #[derive(Debug, Serialize)]
-    struct SendEmailBody<'s> {
-        to: &'s str,
-        from: &'s str,
-        subject: &'s str,
-        html: &'s str,
-    }
+            #[derive(Debug, Serialize)]
+            struct SendEmailBody<'s> {
+                to: &'s str,
+                from: &'s str,
+                subject: &'s str,
+                html: &'s str,
+            }
 
-    let r = state
-        .http
-        .post(format!(
-            "https://api.cloudflare.com/client/v4/accounts/{}/email/sending/send",
-            state.cloudflare_account_id.simple()
-        ))
-        .bearer_auth(&state.cloudflare_api_token)
-        .json(&SendEmailBody {
-            to: &form.email,
-            from: &state.email_from_address,
-            subject: &format!("{}: Verify your email", {
-                #[expect(clippy::unwrap_used, reason = "verified at setup")]
-                state.issuer.host_str().unwrap()
-            }),
-            html: &match register_email_body(
-                &state.issuer,
-                &form.given_name,
-                &otp,
-                email_token,
-            ) {
-                Ok(body) => body,
-                Err(_) => {
-                    return Ok(message(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "couldn't generate your email, for some reason",
-                    ));
-                }
-            },
+            let r = state
+                .http
+                .post(format!(
+                    "https://api.cloudflare.com/client/v4/accounts/{}/email/sending/send",
+                    state.cloudflare_account_id.simple()
+                ))
+                .bearer_auth(&state.cloudflare_api_token)
+                .json(&SendEmailBody {
+                    to: &form.email,
+                    from: &state.email_from_address,
+                    subject: &format!("{}: Verify your email", {
+                        #[expect(clippy::unwrap_used, reason = "verified at setup")]
+                        state.issuer.host_str().unwrap()
+                    }),
+                    html: &register_email_body(&state.issuer, &form.given_name, &otp, email_token)?,
+                })
+                .send()
+                .await?
+                .error_for_status()?;
+
+            anyhow::Ok(email_id)
         })
-        .send()
-        .await;
+        .await
+    else {
+        return Ok(message(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "couldn't send your email, for some reason",
+        ));
+    };
 
-    dbg!(&r);
+    cookies = cookies.add({
+        let mut cookie = Cookie::new(email_id_cookie_name(&state), email_id.simple().to_string());
+        cookie.set_http_only(true);
 
-    todo!("set cookie, send to page to paste code")
+        cookie.set_same_site(SameSite::Lax);
+        cookie.set_path("/");
+        if secure_cookies(&state) {
+            cookie.set_secure(true);
+        }
+        cookie
+    });
+
+    Ok(found_redirect("/register/confirm", Some(cookies)))
 }

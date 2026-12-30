@@ -16,6 +16,21 @@ diesel::define_sql_function! {
     fn coalesce(x: Nullable<Varchar>, y: Nullable<Varchar>) -> Nullable<Varchar>;
 }
 
+/// From the given Diesel column ZSTs, generate a changeset tuple acceptable to `.do_update().set(...)`.
+#[macro_export]
+macro_rules! set_excluded {
+    ($( $col:path, ) +) => {
+        {
+            use diesel::ExpressionMethods as _;
+            (
+                $(
+                    $col.eq(diesel::upsert::excluded($col)),
+                )*
+            )
+        }
+    };
+}
+
 pub(crate) async fn find_or_create_user(
     db: &mut AsyncPgConnection,
     provenance: AccountProvenance,
