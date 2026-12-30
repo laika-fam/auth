@@ -27,6 +27,8 @@ pub mod rust_types {
         Register,
         #[diesel(rename = "sign-in")]
         SignIn,
+        #[diesel(rename = "manage")]
+        Manage,
     }
 }
 

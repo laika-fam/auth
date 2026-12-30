@@ -41,4 +41,5 @@ pub(crate) async fn find_or_create_user(
 pub(crate) enum PendingEmailKind {
     Register,
     SignIn,
+    Manage,
 }
