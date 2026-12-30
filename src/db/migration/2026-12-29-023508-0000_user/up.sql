@@ -1,10 +1,12 @@
 create table user_
 (
-    id          uuid primary key not null default gen_random_uuid(),
-    email       varchar          not null unique,
-    given_name  varchar          not null,
+    id           uuid primary key not null default gen_random_uuid(),
+    email        varchar          not null unique,
+    given_name   varchar          not null,
     -- google has this optional
-    family_name varchar          null
+    family_name  varchar          null,
+    google_known bool             not null default false,
+    local_known  bool             not null default false
 );
 
 -- lol
