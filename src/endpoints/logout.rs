@@ -13,7 +13,7 @@ use std::borrow::Cow;
 #[axum_macros::debug_handler]
 pub(crate) async fn post(
     State(state): State<AppState>,
-    _same_origin: SameOrigin,
+    _: SameOrigin,
     mut cookies: PrivateCookieJar,
 ) -> impl IntoResponse {
     if let Some(cookie) = cookies.get(session_cookie_name(&state))

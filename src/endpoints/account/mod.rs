@@ -54,7 +54,7 @@ async fn get_session(State(state): State<AppState>, cookies: PrivateCookieJar) -
 #[axum_macros::debug_handler]
 async fn signin_goog(
     State(state): State<AppState>,
-    _same_origin: SameOrigin,
+    _: SameOrigin,
     mut cookies: PrivateCookieJar,
 ) -> crate::Result<Response> {
     let state_id = uuid::Uuid::new_v4();

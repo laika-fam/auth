@@ -77,7 +77,7 @@ pub(super) struct RegisterForm {
 
 #[axum_macros::debug_handler]
 pub(super) async fn post(
-    _same_origin: SameOrigin,
+    _: SameOrigin,
     State(state): State<AppState>,
     mut cookies: PrivateCookieJar,
     Form(form): Form<RegisterForm>,
