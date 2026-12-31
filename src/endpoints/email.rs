@@ -295,10 +295,7 @@ pub async fn post_otp(
     };
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
-    let user_exists = diesel::select(exists(user_::table.filter(user_::id.eq(user_id.0))))
-        .get_result::<bool>(&mut db)
-        .await
-        .context("recheck registered user")?;
+
     let whitelisted = diesel::select(exists(
         passkey_whitelist::table.filter(passkey_whitelist::email.eq(&email)),
     ))
@@ -307,16 +304,10 @@ pub async fn post_otp(
     .context("recheck passkey whitelist")?;
     drop(db);
 
-    if !user_exists {
-        return Ok(message(
-            StatusCode::FORBIDDEN,
-            "this account is no longer available",
-        ));
-    }
     if !whitelisted {
         return Ok(message(
             StatusCode::FORBIDDEN,
-            "you are not on the whitelist",
+            "not whitelisted anymore",
         ));
     }
 
