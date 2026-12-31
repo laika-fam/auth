@@ -94,6 +94,7 @@ const GOOGLE_FREE_SCOPE: &str = "openid email profile";
 #[derive(Debug, HasQuery)]
 #[diesel(table_name = pending_email)]
 struct PendingEmailBaseSelect {
+    email: String,
     kind: PendingEmailKind,
     browser_id: uuid::Uuid,
     attempt_no: i64,
@@ -105,16 +106,6 @@ struct PendingEmailBaseSelect {
 #[derive(Debug, Deserialize)]
 pub struct PostOtpForm {
     otp: String,
-}
-
-enum RegisterConsume {
-    Completed {
-        email: String,
-        given_name: String,
-        family_name: Option<String>,
-        user_id: UserId,
-    },
-    ProofGone,
 }
 
 fn account_display_name(given_name: &str, family_name: Option<&str>) -> String {
@@ -218,108 +209,124 @@ pub async fn post_otp(
         ));
     };
 
-    // TODO
-    if base.kind != PendingEmailKind::Register {
-        return Ok(message(
-            StatusCode::FORBIDDEN,
-            "this email proof cannot be completed yet",
-        ));
-    }
-
-    let consumed = db
-        .transaction(async |mut txn| {
-            let Some((email, given_name, family_name)) =
-                diesel::delete(pending_email::table.filter(pending_email::id.eq(email_id)))
-                    .returning((
-                        pending_email::email,
-                        pending_email::given_name,
-                        pending_email::family_name,
-                    ))
-                    .get_result::<(String, String, String)>(&mut txn)
-                    .await
-                    .optional()
-                    .context("consume registration proof")?
-            else {
-                return anyhow::Ok(RegisterConsume::ProofGone);
-            };
-
-            diesel::delete(
-                pending_email::table.filter(
-                    pending_email::email
-                        .eq(&email)
-                        .and(pending_email::kind.eq(PendingEmailKind::Register)),
-                ),
-            )
-            .execute(&mut txn)
-            .await
-            .context("invalidate other registration proofs")?;
-
-            let (user_id, stored_given_name, stored_family_name) = find_or_create_user!(
-                txn,
-                AccountProvenance::Local,
-                &email,
-                &given_name,
-                Some(&family_name),
-                (user_::id, user_::given_name, user_::family_name),
-            )
-            .await?;
-
-            anyhow::Ok(RegisterConsume::Completed {
-                email,
-                given_name: stored_given_name,
-                family_name: stored_family_name,
-                user_id: UserId(user_id),
-            })
-        })
-        .await?;
-
-    drop(db);
-
-    let RegisterConsume::Completed {
-        email,
-        given_name,
-        family_name,
-        user_id,
-    } = consumed
-    else {
-        return Ok(match consumed {
-            RegisterConsume::ProofGone => message(
-                StatusCode::CONFLICT,
-                "someone has already consumed this email",
-            ),
-            RegisterConsume::Completed { .. } => message(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "registration did not finish",
-            ),
-        });
-    };
-
-    let mut db = state.db_pool.get().await.context("acquire db")?;
-
     let whitelisted = diesel::select(exists(
-        passkey_whitelist::table.filter(passkey_whitelist::email.eq(&email)),
+        passkey_whitelist::table.filter(passkey_whitelist::email.eq(&base.email)),
     ))
     .get_result::<bool>(&mut db)
     .await
     .context("recheck passkey whitelist")?;
-    drop(db);
 
     if !whitelisted {
-        return Ok(message(
-            StatusCode::FORBIDDEN,
-            "not whitelisted anymore",
-        ));
+        return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
     }
+
+    #[derive(Debug)]
+    struct ConsumedEmail {
+        email: String,
+        given_name: String,
+        family_name: Option<String>,
+        user_id: UserId,
+    }
+
+    #[derive(Debug)]
+    enum ConsumeError {
+        ProofGone,
+        Other(anyhow::Error),
+    }
+
+    impl<E> From<E> for ConsumeError
+    where
+        E: Into<anyhow::Error>,
+    {
+        fn from(value: E) -> Self {
+            Self::Other(anyhow::Error::from(value))
+        }
+    }
+
+    #[derive(Debug, HasQuery)]
+    #[diesel(table_name = pending_email)]
+    struct SelectEmail {
+        email: String,
+        given_name: String,
+        family_name: Option<String>,
+    }
+
+    let consumed = match db
+        .transaction(async |mut txn| {
+            let Some(selected) =
+                diesel::delete(pending_email::table.filter(pending_email::id.eq(email_id)))
+                    .returning(SelectEmail::as_select())
+                    .get_result::<SelectEmail>(&mut txn)
+                    .await
+                    .optional()
+                    .context("consume registration proof")?
+            else {
+                return Err(ConsumeError::ProofGone);
+            };
+
+            match base.kind {
+                PendingEmailKind::Register => {
+                    diesel::delete(
+                        pending_email::table.filter(
+                            pending_email::email
+                                .eq(&selected.email)
+                                .and(pending_email::kind.eq(PendingEmailKind::Register)),
+                        ),
+                    )
+                    .execute(&mut txn)
+                    .await
+                    .context("invalidate other registration proofs")?;
+
+                    let (user_id, stored_given_name, stored_family_name) = find_or_create_user!(
+                        &mut txn,
+                        AccountProvenance::Local,
+                        &selected.email,
+                        &selected.given_name,
+                        Some(&selected.family_name),
+                        (user_::id, user_::given_name, user_::family_name),
+                    )
+                    .await
+                    .context("find or create user")?;
+
+                    Ok(ConsumedEmail {
+                        email: selected.email,
+                        given_name: stored_given_name,
+                        family_name: stored_family_name,
+                        user_id: UserId::from(user_id),
+                    })
+                }
+                _ => todo!(),
+            }
+        })
+        .await
+    {
+        Ok(c) => c,
+        Err(ConsumeError::Other(_)) => {
+            return Ok(message(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "registration did not finish, you may try again",
+            ));
+        }
+        Err(ConsumeError::ProofGone) => {
+            return Ok(message(
+                StatusCode::CONFLICT,
+                "someone has already consumed this email",
+            ));
+        }
+    };
 
     let session_id = uuid::Uuid::new_v4();
     let session = Arc::new(Session {
-        user_id,
+        user_id: consumed.user_id,
         browser_id: base.browser_id,
-        email: Arc::from(email),
+        email: Arc::from(consumed.email),
         email_verified: true,
-        name: Arc::from(account_display_name(&given_name, family_name.as_deref())),
-        given_name: Some(Arc::from(given_name)),
-        family_name: family_name.map(Arc::from),
+        name: Arc::from(account_display_name(
+            &consumed.given_name,
+            consumed.family_name.as_deref(),
+        )),
+        given_name: Some(Arc::from(consumed.given_name)),
+        family_name: consumed.family_name.map(Arc::from),
         picture: None,
         locale: None,
         scope: Arc::from(GOOGLE_FREE_SCOPE),

@@ -1,3 +1,5 @@
+#![recursion_limit = "1024"]
+
 //! who up authorizing they accounts
 
 mod db;
