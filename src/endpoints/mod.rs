@@ -115,7 +115,7 @@ mod cookie {
         const NAME_HTTPS: &'static str = "__Host-email_id";
         const SAME_SITE_HTTPS: SameSite = SameSite::Lax;
         const SAME_SITE_HTTP: SameSite = SameSite::Lax;
-        const PATH_HTTP: &'static str = "/account";
+        const PATH_HTTP: &'static str = "/";
     }
 
     /// OAuth state for standalone Google sign-in (not OIDC authorize).
