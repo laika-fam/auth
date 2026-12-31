@@ -239,7 +239,7 @@ pub async fn post_otp(
         E: Into<anyhow::Error>,
     {
         fn from(value: E) -> Self {
-            Self::Other(anyhow::Error::from(value))
+            Self::Other(value.into())
         }
     }
 
@@ -282,7 +282,7 @@ pub async fn post_otp(
                         AccountProvenance::Local,
                         &selected.email,
                         &selected.given_name,
-                        Some(&selected.family_name),
+                        selected.family_name.as_deref(),
                         (user_::id, user_::given_name, user_::family_name),
                     )
                     .await
@@ -292,7 +292,7 @@ pub async fn post_otp(
                         email: selected.email,
                         given_name: stored_given_name,
                         family_name: stored_family_name,
-                        user_id: UserId::from(user_id),
+                        user_id: UserId(user_id),
                     })
                 }
                 _ => todo!(),
