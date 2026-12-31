@@ -186,6 +186,11 @@ impl Serialize for UserId {
 #[derive(Debug, Clone)]
 pub(crate) struct Session {
     pub user_id: UserId,
+    #[expect(
+        dead_code,
+        reason = "stored when a session is created; reuse does not read it yet"
+    )]
+    pub browser_id: uuid::Uuid,
     pub email: Arc<str>,
     pub email_verified: bool,
     pub name: Arc<str>,

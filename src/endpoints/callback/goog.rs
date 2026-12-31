@@ -3,6 +3,7 @@ use crate::DbConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::find_or_create_user;
 use crate::db::schema::google_grant;
+use crate::db::schema::user_;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
 use crate::endpoints::cookie::BrowserId;
@@ -295,16 +296,19 @@ struct GoogleExchangeResponse {
 
 async fn start_session(
     state: &AppState,
-    mut cookies: PrivateCookieJar,
+    cookies: PrivateCookieJar,
     user_id: UserId,
     userinfo: GoogleUserInfo,
     tokens: GoogleExchangeResponse,
     got_tokens_at: time::UtcDateTime,
     scope: Arc<str>,
 ) -> (anyhow::Result<Arc<Session>>, PrivateCookieJar) {
+    let (browser_id, mut cookies) = BrowserId::get_or_create(state, cookies);
+
     let session_id = uuid::Uuid::new_v4();
     let session = Arc::new(Session {
         user_id,
+        browser_id,
         email: userinfo.email,
         email_verified: userinfo.verified_email,
         name: userinfo.name,
@@ -574,16 +578,17 @@ async fn finish_callback(
     }
     let given_name = non_blank(userinfo.given_name.as_deref()).unwrap_or(userinfo.name.trim());
     let family_name = non_blank(userinfo.family_name.as_deref());
-    let user_id = match find_or_create_user(
+    let user_id = match find_or_create_user!(
         &mut db,
         AccountProvenance::Google,
         &userinfo.email,
         given_name,
         family_name,
+        user_::id,
     )
     .await
     {
-        Ok(u) => u,
+        Ok(id) => UserId(id),
         Err(e) => return Err((e, Box::new(cookies))),
     };
 

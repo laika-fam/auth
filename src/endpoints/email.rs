@@ -115,7 +115,6 @@ enum RegisterConsume {
         user_id: UserId,
     },
     ProofGone,
-    UserGone,
 }
 
 fn account_display_name(given_name: &str, family_name: Option<&str>) -> String {
@@ -255,31 +254,21 @@ pub async fn post_otp(
             .await
             .context("invalidate other registration proofs")?;
 
-            let user_id = find_or_create_user(
+            let (user_id, stored_given_name, stored_family_name) = find_or_create_user!(
                 txn,
                 AccountProvenance::Local,
                 &email,
                 &given_name,
                 Some(&family_name),
+                (user_::id, user_::given_name, user_::family_name),
             )
             .await?;
-
-            let Some((stored_given_name, stored_family_name)) = user_::table
-                .select((user_::given_name, user_::family_name))
-                .filter(user_::id.eq(user_id.0))
-                .get_result::<(String, Option<String>)>(&mut txn)
-                .await
-                .optional()
-                .context("reload registered user")?
-            else {
-                return anyhow::Ok(RegisterConsume::UserGone);
-            };
 
             anyhow::Ok(RegisterConsume::Completed {
                 email,
                 given_name: stored_given_name,
                 family_name: stored_family_name,
-                user_id,
+                user_id: UserId(user_id),
             })
         })
         .await?;
@@ -298,9 +287,6 @@ pub async fn post_otp(
                 StatusCode::CONFLICT,
                 "someone has already consumed this email",
             ),
-            RegisterConsume::UserGone => {
-                message(StatusCode::FORBIDDEN, "this account is no longer available")
-            }
             RegisterConsume::Completed { .. } => message(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "registration did not finish",
@@ -337,6 +323,7 @@ pub async fn post_otp(
     let session_id = uuid::Uuid::new_v4();
     let session = Arc::new(Session {
         user_id,
+        browser_id: base.browser_id,
         email: Arc::from(email),
         email_verified: true,
         name: Arc::from(account_display_name(&given_name, family_name.as_deref())),
