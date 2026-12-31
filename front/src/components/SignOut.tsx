@@ -3,7 +3,7 @@ import { createSignal, onSettled, Show } from "solid-js";
 import {
   type AccountSession,
   currentSession,
-  postAccount,
+  postForm,
   reloadOnRestore,
 } from "../scripts/account";
 import Status, { errorStatus, progressStatus, type StatusMessage } from "./Status";
@@ -45,7 +45,7 @@ export default function SignOut() {
                 setMessage(progressStatus("signing out..."));
                 void (async () => {
                   try {
-                    const result = await postAccount("/logout");
+                    const result = await postForm("/logout");
                     if (result.ok) {
                       window.location.replace("/sign-in?signed_out=1");
                       return;

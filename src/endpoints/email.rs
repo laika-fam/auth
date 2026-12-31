@@ -89,8 +89,6 @@ pub async fn get_email(
 }
 
 const MAX_OTP_ATTEMPTS: i64 = 5;
-
-// Standalone Google-free sessions use the same scopes as standalone Google sign-in.
 const GOOGLE_FREE_SCOPE: &str = "openid email profile";
 
 #[derive(Debug, HasQuery)]
@@ -154,7 +152,6 @@ pub async fn post_otp(
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
-    // todo: check what was passed
     let (base, expected_otp_hash) = pending_email::table
         .select((PendingEmailBaseSelect::as_select(), pending_email::otp_hash))
         .filter(pending_email::id.eq(email_id))
@@ -222,6 +219,7 @@ pub async fn post_otp(
         ));
     };
 
+    // TODO
     if base.kind != PendingEmailKind::Register {
         return Ok(message(
             StatusCode::FORBIDDEN,
@@ -231,22 +229,17 @@ pub async fn post_otp(
 
     let consumed = db
         .transaction(async |mut txn| {
-            let Some((email, given_name, family_name)) = diesel::delete(
-                pending_email::table.filter(
-                    pending_email::id
-                        .eq(email_id)
-                        .and(pending_email::kind.eq(PendingEmailKind::Register)),
-                ),
-            )
-            .returning((
-                pending_email::email,
-                pending_email::given_name,
-                pending_email::family_name,
-            ))
-            .get_result::<(String, String, String)>(&mut txn)
-            .await
-            .optional()
-            .context("consume registration proof")?
+            let Some((email, given_name, family_name)) =
+                diesel::delete(pending_email::table.filter(pending_email::id.eq(email_id)))
+                    .returning((
+                        pending_email::email,
+                        pending_email::given_name,
+                        pending_email::family_name,
+                    ))
+                    .get_result::<(String, String, String)>(&mut txn)
+                    .await
+                    .optional()
+                    .context("consume registration proof")?
             else {
                 return anyhow::Ok(RegisterConsume::ProofGone);
             };

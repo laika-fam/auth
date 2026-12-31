@@ -16,7 +16,7 @@ export async function currentSession(): Promise<AccountSession | undefined> {
   return (await response.json()) as AccountSession;
 }
 
-export async function postAccount(path: string, body?: URLSearchParams) {
+export async function postForm(path: string, body?: URLSearchParams) {
   const response = await fetch(path, { method: "POST", redirect: "follow", body });
   let message = response.ok ? "" : "something went wrong :(";
   try {

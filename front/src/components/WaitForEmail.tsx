@@ -1,6 +1,6 @@
 import { createSignal, onSettled, Show } from "solid-js";
 
-import { postAccount, reloadOnRestore } from "../scripts/account.ts";
+import { postForm, reloadOnRestore } from "../scripts/account.ts";
 import Status, {
   errorStatus,
   progressStatus,
@@ -42,23 +42,6 @@ export default function WaitForEmail() {
     })();
   });
 
-  const submitOtp = async () => {
-    setPending(true);
-    setMessage(progressStatus("checking that code..."));
-    try {
-      const result = await postAccount("/email/otp", new URLSearchParams({ otp: otp() }));
-      if (result.ok && result.location) {
-        window.location.assign(result.location);
-        return;
-      }
-      setMessage(errorStatus(result.message || "that code was not accepted"));
-    } catch {
-      setMessage(errorStatus("couldn't check that code"));
-    } finally {
-      setPending(false);
-    }
-  };
-
   const VERB = {
     register: "registration",
     "sign-in-standalone": "login",
@@ -89,7 +72,24 @@ export default function WaitForEmail() {
               action="/email/otp"
               onSubmit={(event) => {
                 event.preventDefault();
-                void submitOtp();
+                void (async () => {
+                  setPending(true);
+                  setMessage(progressStatus("checking that code..."));
+                  try {
+                    const result = await postForm(
+                      "/email/otp",
+                      new URLSearchParams({ otp: otp() }),
+                    );
+                    if (result.ok && result.location) {
+                      window.location.assign(result.location);
+                    }
+                    setMessage(errorStatus(result.message ?? "that code was not accepted"));
+                  } catch {
+                    setMessage(errorStatus("couldn't check that code"));
+                  } finally {
+                    setPending(false);
+                  }
+                })();
               }}
             >
               <label>

@@ -1,6 +1,6 @@
 import { createSignal, Show } from "solid-js";
 
-import { postAccount } from "../scripts/account";
+import { postForm } from "../scripts/account";
 import Status, { errorStatus, progressStatus, type StatusMessage, successStatus } from "./Status";
 
 export default function Register() {
@@ -20,7 +20,7 @@ export default function Register() {
     setPending(true);
     setMessage(progressStatus("registering..."));
     try {
-      const result = await postAccount(
+      const result = await postForm(
         "/account/register",
         new URLSearchParams({ given_name: givenName(), family_name: familyName(), email: trimmed }),
       );
