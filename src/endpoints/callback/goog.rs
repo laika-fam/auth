@@ -5,10 +5,10 @@ use crate::db::find_or_create_user;
 use crate::db::schema::google_grant;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
-use crate::endpoints::cookie::make_browser_id_cookie;
-use crate::endpoints::cookie::read_browser_id_cookie;
-use crate::endpoints::cookie::secure_cookies;
-use crate::endpoints::cookie::session_cookie;
+use crate::endpoints::cookie::BrowserId;
+use crate::endpoints::cookie::UuidInCookie;
+use crate::endpoints::cookie::GoogState;
+use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::redirect_error;
 use crate::model::AccountProvenance;
@@ -24,8 +24,6 @@ use axum::extract::State;
 use axum::http::Response;
 use axum::http::StatusCode;
 use axum_extra::extract::PrivateCookieJar;
-use axum_extra::extract::cookie::Cookie;
-use axum_extra::extract::cookie::SameSite;
 use core::ops::Add as _;
 use diesel::BoolExpressionMethods as _;
 use diesel::ExpressionMethods as _;
@@ -77,45 +75,6 @@ pub(crate) fn goog_authorize_url(
     url
 }
 
-fn standalone_goog_cookie_name(state: &AppState) -> &'static str {
-    if secure_cookies(state) {
-        "__Host-goog_state"
-    } else {
-        "goog_state"
-    }
-}
-
-pub(crate) fn standalone_goog_cookie(
-    state: &AppState,
-    value: Cow<'static, str>,
-) -> Cookie<'static> {
-    let mut cookie = Cookie::new(standalone_goog_cookie_name(state), value);
-    cookie.set_http_only(true);
-
-    cookie.set_same_site(SameSite::Lax);
-    if secure_cookies(state) {
-        cookie.set_path("/");
-        cookie.set_secure(true);
-    } else {
-        cookie.set_path(CALLBACK_FROM_GOOG_PATH);
-    }
-    cookie
-}
-
-fn take_standalone_cookie(
-    state: &AppState,
-    mut cookies: PrivateCookieJar,
-    query_state: uuid::Uuid,
-) -> (bool, PrivateCookieJar) {
-    let valid = cookies
-        .get(standalone_goog_cookie_name(state))
-        .is_some_and(|c| c.value().parse::<uuid::Uuid>() == Ok(query_state));
-    if valid {
-        cookies = cookies.remove(standalone_goog_cookie(state, Cow::Borrowed("")));
-    }
-
-    (valid, cookies)
-}
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct GoogleUserInfo {
@@ -363,9 +322,9 @@ async fn start_session(
     });
     state.sessions.insert(session_id, session.clone()).await;
 
-    let mut cookie = session_cookie(
+    let mut cookie = UuidInCookie::<SessionCookie>::make(
         state,
-        Cow::Owned(SimpleUuidBuf::from(session_id).as_ref().to_owned()),
+        session_id,
     );
     cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
 
@@ -414,12 +373,13 @@ impl CallbackFlow {
         }
     }
 
-    // standalone flows are bound by the goog_state cookie instead
     fn browser_matches(&self, state: &AppState, cookies: &PrivateCookieJar) -> bool {
         match self {
+            // standalone flows are bound by the goog_state cookie instead
             Self::Standalone { .. } => true,
             Self::Oauth(backing_state) => {
-                read_browser_id_cookie(state, cookies) == Some(backing_state.browser_id)
+                UuidInCookie::<BrowserId>::from_jar(state, cookies).value
+                    == Some(backing_state.browser_id)
             }
         }
     }
@@ -497,7 +457,7 @@ async fn finish_callback(
             if !flow.browser_matches(state, &cookies) {
                 return Ok(invalid_state(cookies));
             }
-            let (took, cookies) = take_standalone_cookie(state, cookies, query_state);
+            let (took, cookies) = GoogState::take_if_matches(state, cookies, query_state);
             if standalone && !took {
                 return Ok(invalid_state(cookies));
             }
@@ -519,7 +479,7 @@ async fn finish_callback(
     }
 
     let mut cookies = if standalone {
-        let (took, cookies) = take_standalone_cookie(state, cookies, query_state);
+        let (took, cookies) = GoogState::take_if_matches(state, cookies, query_state);
         if !took {
             return Ok(invalid_state(cookies));
         }
@@ -660,9 +620,9 @@ async fn finish_callback(
                     .standalone_goog_states
                     .insert(retry_id, Some(userinfo.id))
                     .await;
-                cookies = cookies.add(standalone_goog_cookie(
+                cookies = cookies.add(UuidInCookie::<GoogState>::make(
                     state,
-                    Cow::Owned(SimpleUuidBuf::from(retry_id).as_ref().to_owned()),
+                    retry_id,
                 ));
             }
             CallbackFlow::Oauth(mut backing_state) => {
@@ -673,7 +633,7 @@ async fn finish_callback(
                     .insert(retry_id, backing_state)
                     .await;
                 // you get more ttl
-                cookies = cookies.add(make_browser_id_cookie(state, browser_id));
+                cookies = cookies.add(UuidInCookie::<BrowserId>::make(state, browser_id));
             }
         }
         return Ok(found_redirect(String::from(url), Some(cookies)));

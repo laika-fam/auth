@@ -3,7 +3,8 @@ use crate::db::PendingEmailKind;
 use crate::db::schema::pending_email;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::WithStatusCode as _;
-use crate::endpoints::cookie::email_id_cookie_name;
+use crate::endpoints::cookie::UuidInCookie;
+use crate::endpoints::cookie::PendingEmailId;
 use anyhow::Context as _;
 use axum::Form;
 use axum::Json;
@@ -12,7 +13,6 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::routing::post;
-use axum_extra::extract::PrivateCookieJar;
 use diesel::ExpressionMethods as _;
 use diesel::HasQuery;
 use diesel::OptionalExtension as _;
@@ -32,15 +32,14 @@ use sha2::Sha256;
 pub async fn get_email(
     State(state): State<AppState>,
     _: SameOrigin,
-    cookies: PrivateCookieJar,
+    email_id: UuidInCookie<PendingEmailId>,
 ) -> crate::Result<impl IntoResponse> {
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
     const NOT_FOUND_MESSAGE: &str = "you have no pending email, or it was already answered";
 
-    let email_id = cookies
-        .get(email_id_cookie_name(&state))
-        .and_then(|c| c.value().parse::<uuid::Uuid>().ok())
+    let email_id = email_id
+        .value
         .context(NOT_FOUND_MESSAGE)
         .with_status_code(StatusCode::UNAUTHORIZED)?;
 
@@ -93,12 +92,11 @@ pub struct PostOtpForm {
 #[axum_macros::debug_handler]
 pub async fn post_otp(
     State(state): State<AppState>,
-    cookies: PrivateCookieJar,
+    email_id: UuidInCookie<PendingEmailId>,
     Form(body): Form<PostOtpForm>,
 ) -> crate::Result<impl IntoResponse> {
-    let email_id = cookies
-        .get(email_id_cookie_name(&state))
-        .and_then(|c| c.value().parse::<uuid::Uuid>().ok())
+    let email_id = email_id
+        .value
         .context("you have no valid pending email")
         .with_status_code(StatusCode::UNAUTHORIZED)?;
 

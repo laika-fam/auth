@@ -1,9 +1,9 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::group_whitelist;
-use crate::endpoints::cookie::make_browser_id_cookie;
-use crate::endpoints::cookie::read_browser_id_cookie;
-use crate::endpoints::cookie::session_cookie_name;
+use crate::endpoints::cookie::BrowserId;
+use crate::endpoints::cookie::UuidInCookie;
+use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::redirect_error;
 use crate::model::AuthCode;
@@ -175,6 +175,7 @@ pub(crate) struct AuthorizeQuery {
 pub(crate) async fn get(
     State(state): State<AppState>,
     mut cookies: PrivateCookieJar,
+    sess: UuidInCookie<SessionCookie>,
     Query(query): Query<AuthorizeQuery>,
 ) -> crate::Result<Response<axum::body::Body>> {
     let redirect_uri = Arc::into_inner(query.redirect_uri)
@@ -204,11 +205,7 @@ pub(crate) async fn get(
         ));
     }
 
-    let sess_id = cookies
-        .get(session_cookie_name(&state))
-        .map(|c| c.value().parse::<uuid::Uuid>());
-
-    if let Some(Ok(sess_id)) = sess_id
+    if let Some(sess_id) = sess.value
         && let Some(sess_state) = state.sessions.get(&sess_id).await
         && query.prompt != Some(PromptType::Consent)
         && {
@@ -267,9 +264,7 @@ pub(crate) async fn get(
         return Ok(found_redirect(String::from(ret), None));
     }
 
-    // tabs share one id per browser, so concurrent authorizations stay valid together
-    let browser_id = read_browser_id_cookie(&state, &cookies).unwrap_or_else(uuid::Uuid::new_v4);
-    cookies = cookies.add(make_browser_id_cookie(&state, browser_id));
+    let (browser_id, cookies) = BrowserId::get_or_create(&state, cookies);
 
     let state_id = {
         let backing_state = BackingOauthState {

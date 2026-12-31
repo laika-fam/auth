@@ -5,7 +5,8 @@ use axum::routing::post;
 mod goog {
     use crate::AppState;
     use crate::endpoints::callback::goog::goog_authorize_url;
-    use crate::endpoints::cookie::read_browser_id_cookie;
+    use crate::endpoints::cookie::UuidInCookie;
+    use crate::endpoints::cookie::BrowserId;
     use crate::endpoints::response::found_redirect;
     use crate::endpoints::same_origin;
     use axum::Form;
@@ -34,7 +35,8 @@ mod goog {
         }
         if let Some(backing_state) = state.backing_oauth_states.get(&form.state).await
             && backing_state.reconsent_for.is_none()
-            && read_browser_id_cookie(&state, &cookies) == Some(backing_state.browser_id)
+            && UuidInCookie::<BrowserId>::from_jar(&state, &cookies).value
+                == Some(backing_state.browser_id)
         {
             return found_redirect(
                 String::from(goog_authorize_url(&state, form.state, None)),

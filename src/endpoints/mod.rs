@@ -21,80 +21,177 @@ use serde::Deserialize;
 mod cookie {
     use crate::AppState;
     use crate::model::SimpleUuidBuf;
+    use axum::extract::FromRef;
+    use axum::extract::FromRequestParts;
+    use axum::http::request::Parts;
     use axum_extra::extract::PrivateCookieJar;
     use axum_extra::extract::cookie::Cookie;
     use axum_extra::extract::cookie::SameSite;
+    use core::marker::PhantomData;
     use std::borrow::Cow;
 
-    pub fn secure_cookies(state: &AppState) -> bool {
+    pub(crate) trait AppCookie {
+        const NAME_HTTP: &'static str;
+        const NAME_HTTPS: &'static str;
+        const SAME_SITE_HTTPS: SameSite;
+        const SAME_SITE_HTTP: SameSite;
+        /// https always uses /
+        const PATH_HTTP: &'static str;
+    }
+
+    fn secure_cookies(state: &AppState) -> bool {
         state.issuer.scheme() == "https"
     }
 
-    pub fn session_cookie_name(state: &AppState) -> &'static str {
+    fn cookie_name<C>(state: &AppState) -> &'static str
+    where
+        C: AppCookie,
+    {
         if secure_cookies(state) {
-            "__Host-sess"
+            C::NAME_HTTPS
         } else {
-            "sess"
+            C::NAME_HTTP
         }
     }
 
-    pub fn session_cookie(state: &AppState, value: Cow<'static, str>) -> Cookie<'static> {
-        let mut cookie = Cookie::new(session_cookie_name(state), value);
+    fn make_base<C>(state: &AppState, value: Cow<'static, str>) -> Cookie<'static>
+    where
+        C: AppCookie,
+    {
+        let mut cookie = Cookie::new(cookie_name::<C>(state), value);
         cookie.set_http_only(true);
-        cookie.set_path("/");
-
         if secure_cookies(state) {
+            cookie.set_path("/");
             cookie.set_secure(true);
-            cookie.set_same_site(SameSite::None);
+            cookie.set_same_site(C::SAME_SITE_HTTPS);
         } else {
-            cookie.set_same_site(SameSite::Lax);
+            cookie.set_path(C::PATH_HTTP);
+            cookie.set_same_site(C::SAME_SITE_HTTP);
         }
         cookie
     }
 
-    fn browser_id_cookie_name(state: &AppState) -> &'static str {
-        if secure_cookies(state) {
-            "__Host-browser_id"
-        } else {
-            "browser_id"
-        }
+    pub(crate) struct SessionCookie;
+
+    impl AppCookie for SessionCookie {
+        const NAME_HTTP: &'static str = "sess";
+        const NAME_HTTPS: &'static str = "__Host-sess";
+        const SAME_SITE_HTTPS: SameSite = SameSite::None;
+        const SAME_SITE_HTTP: SameSite = SameSite::Lax;
+        const PATH_HTTP: &'static str = "/";
     }
 
-    // le CSRF is bad
-    pub fn make_browser_id_cookie(state: &AppState, browser_id: uuid::Uuid) -> Cookie<'static> {
-        let mut cookie = Cookie::new(
-            browser_id_cookie_name(state),
-            SimpleUuidBuf::from(browser_id).as_ref().to_owned(),
-        );
-        cookie.set_http_only(true);
-        cookie.set_path("/");
+    pub(crate) struct BrowserId;
+
+    impl AppCookie for BrowserId {
+        const NAME_HTTP: &'static str = "browser_id";
+        const NAME_HTTPS: &'static str = "__Host-browser_id";
         // so cookie comes back from goog
-        cookie.set_same_site(SameSite::Lax);
-        if secure_cookies(state) {
-            cookie.set_secure(true);
+        const SAME_SITE_HTTPS: SameSite = SameSite::Lax;
+        const SAME_SITE_HTTP: SameSite = SameSite::Lax;
+        const PATH_HTTP: &'static str = "/";
+    }
+
+    impl BrowserId {
+        pub(crate) fn get_or_create(
+            state: &AppState,
+            mut cookies: PrivateCookieJar,
+        ) -> (uuid::Uuid, PrivateCookieJar) {
+            match UuidInCookie::<Self>::from_jar(state, &cookies).value {
+                None => {
+                    let new_id = uuid::Uuid::new_v4();
+                    cookies = cookies.add(UuidInCookie::<Self>::make(state, new_id));
+                    (new_id, cookies)
+                }
+                Some(id) => (id, cookies),
+            }
         }
-        cookie.set_max_age(time::Duration::seconds(
-            state.backing_oauth_state_ttl.as_secs().cast_signed(),
-        ));
-        cookie
     }
 
-    pub fn read_browser_id_cookie(
-        state: &AppState,
-        cookies: &PrivateCookieJar,
-    ) -> Option<uuid::Uuid> {
-        cookies
-            .get(browser_id_cookie_name(state))?
-            .value()
-            .parse()
-            .ok()
+    pub(crate) struct PendingEmailId;
+
+    impl AppCookie for PendingEmailId {
+        const NAME_HTTP: &'static str = "email_id";
+        const NAME_HTTPS: &'static str = "__Host-email_id";
+        const SAME_SITE_HTTPS: SameSite = SameSite::Lax;
+        const SAME_SITE_HTTP: SameSite = SameSite::Lax;
+        const PATH_HTTP: &'static str = "/account";
     }
 
-    pub fn email_id_cookie_name(state: &AppState) -> &'static str {
-        if secure_cookies(state) {
-            "__Host-email_id"
-        } else {
-            "email_id"
+    /// OAuth state for standalone Google sign-in (not OIDC authorize).
+    pub(crate) struct GoogState;
+
+    impl AppCookie for GoogState {
+        const NAME_HTTP: &'static str = "goog_state";
+        const NAME_HTTPS: &'static str = "__Host-goog_state";
+        const SAME_SITE_HTTPS: SameSite = SameSite::Lax;
+        const SAME_SITE_HTTP: SameSite = SameSite::Lax;
+        const PATH_HTTP: &'static str = "/oauth/cb/goog";
+    }
+
+    impl GoogState {
+        /// Removes the cookie when its value matches `query_state`; returns whether it matched.
+        pub(crate) fn take_if_matches(
+            state: &AppState,
+            mut cookies: PrivateCookieJar,
+            query_state: uuid::Uuid,
+        ) -> (bool, PrivateCookieJar) {
+            let valid = read_uuid::<Self>(state, &cookies).is_some_and(|id| id == query_state);
+            if valid {
+                cookies = cookies.remove(make_base::<Self>(state, Cow::Borrowed("")));
+            }
+            (valid, cookies)
+        }
+    }
+
+    fn read_uuid<C>(state: &AppState, jar: &PrivateCookieJar) -> Option<uuid::Uuid>
+    where
+        C: AppCookie,
+    {
+        jar.get(cookie_name::<C>(state))?.value().parse().ok()
+    }
+
+    #[expect(clippy::partial_pub_fields, reason = "yeah man")]
+    pub(crate) struct UuidInCookie<C: AppCookie> {
+        pub value: Option<uuid::Uuid>,
+        _marker: PhantomData<C>,
+    }
+
+    impl<C: AppCookie> UuidInCookie<C> {
+        pub(crate) fn from_jar(state: &AppState, jar: &PrivateCookieJar) -> Self {
+            Self {
+                value: read_uuid::<C>(state, jar),
+                _marker: PhantomData,
+            }
+        }
+
+        pub(crate) fn make(state: &AppState, id: uuid::Uuid) -> Cookie<'static> {
+            make_base::<C>(
+                state,
+                Cow::Owned(SimpleUuidBuf::from(id).as_ref().to_owned()),
+            )
+        }
+
+        pub(crate) fn remove(state: &AppState) -> Cookie<'static> {
+            make_base::<C>(state, Cow::Borrowed(""))
+        }
+    }
+
+    impl<S, C> FromRequestParts<S> for UuidInCookie<C>
+    where
+        S: Send + Sync,
+        AppState: FromRef<S>,
+        axum_extra::extract::cookie::Key: FromRef<S>,
+        C: AppCookie,
+    {
+        type Rejection = core::convert::Infallible;
+
+        async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+            let jar = PrivateCookieJar::from_request_parts(parts, state)
+                .await
+                .unwrap_or_else(|_| unreachable!("PrivateCookieJar extraction is infallible"));
+            let app_state = AppState::from_ref(state);
+            Ok(Self::from_jar(&app_state, &jar))
         }
     }
 }

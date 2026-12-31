@@ -1,28 +1,25 @@
 use crate::AppState;
 use crate::endpoints::SameOrigin;
-use crate::endpoints::cookie::session_cookie;
-use crate::endpoints::cookie::session_cookie_name;
+use crate::endpoints::cookie::UuidInCookie;
+use crate::endpoints::cookie::SessionCookie;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::response::AppendHeaders;
 use axum::response::IntoResponse;
 use axum_extra::extract::PrivateCookieJar;
-use std::borrow::Cow;
-
 #[axum_macros::debug_handler]
 pub(crate) async fn post(
     State(state): State<AppState>,
     _: SameOrigin,
+    sess: UuidInCookie<SessionCookie>,
     mut cookies: PrivateCookieJar,
 ) -> impl IntoResponse {
-    if let Some(cookie) = cookies.get(session_cookie_name(&state))
-        && let Ok(sess_id) = cookie.value().parse::<uuid::Uuid>()
-    {
+    if let Some(sess_id) = sess.value {
         state.sessions.invalidate(&sess_id).await;
     }
 
-    cookies = cookies.remove(session_cookie(&state, Cow::Borrowed("")));
+    cookies = cookies.remove(UuidInCookie::<SessionCookie>::remove(&state));
     (
         StatusCode::NO_CONTENT,
         AppendHeaders([(

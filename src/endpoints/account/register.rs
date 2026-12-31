@@ -3,8 +3,7 @@ use crate::db::PendingEmailKind;
 use crate::db::schema::passkey_whitelist;
 use crate::db::schema::pending_email;
 use crate::endpoints::SameOrigin;
-use crate::endpoints::cookie;
-use crate::endpoints::cookie::secure_cookies;
+use crate::endpoints::cookie::{PendingEmailId, UuidInCookie};
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use anyhow::Context as _;
@@ -14,8 +13,6 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum_extra::extract::PrivateCookieJar;
-use axum_extra::extract::cookie::Cookie;
-use axum_extra::extract::cookie::SameSite;
 use core::ops::Add as _;
 use diesel::ExpressionMethods as _;
 use diesel::Insertable;
@@ -224,22 +221,10 @@ pub(super) async fn post(
 
     drop(db);
 
-    cookies = cookies.add({
-        let mut cookie = Cookie::new(
-            cookie::email_id_cookie_name(&state),
-            email_id.simple().to_string(),
-        );
-        cookie.set_http_only(true);
-
-        cookie.set_same_site(SameSite::Lax);
-        if secure_cookies(&state) {
-            cookie.set_path("/");
-            cookie.set_secure(true);
-        } else {
-            cookie.set_path("/account");
-        }
-        cookie
-    });
+    cookies = cookies.add(UuidInCookie::<PendingEmailId>::make(
+        &state,
+        email_id,
+    ));
 
     Ok(found_redirect("/register/confirm", Some(cookies)))
 }
