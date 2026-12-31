@@ -15,7 +15,6 @@ axum = { version = "^0.8", features = ["json", "query"] }
 axum-extra = { version = "^0.12", features = ["cookie", "cookie-private", "typed-header"] }
 axum-macros = "^0.5"
 base64 = "^0.23"
-const_format = { version = "0.2.37", features = ["fmt"] }
 diesel = { version = "^2.4", features = ["postgres", "serde_json", "time", "uuid"] }
 diesel-async = { version = "0.10.0", features = ["deadpool", "postgres"] }
 diesel-derive-enum = { version = "3.0.0-beta.1", features = ["postgres"] }

@@ -72,7 +72,7 @@ pub(super) struct RegisterForm {
 pub(super) async fn post(
     _: SameOrigin,
     State(state): State<AppState>,
-    mut cookies: PrivateCookieJar,
+    cookies: PrivateCookieJar,
     Form(form): Form<RegisterForm>,
 ) -> crate::Result<Response> {
     let email = form.email.trim();
@@ -171,7 +171,7 @@ pub(super) async fn post(
         digest.finalize().into_bytes()
     };
 
-    let (browser_id, cookies) = BrowserId::get_or_create(&state, cookies);
+    let (browser_id, mut cookies) = BrowserId::get_or_create(&state, cookies);
 
     let Ok(email_id) = db
         .transaction(async |mut txn| {
@@ -197,7 +197,7 @@ pub(super) async fn post(
                 html: &'s str,
             }
 
-            let r = state
+            state
                 .http
                 .post(format!(
                     "https://api.cloudflare.com/client/v4/accounts/{}/email/sending/send",

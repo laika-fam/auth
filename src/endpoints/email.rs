@@ -111,7 +111,7 @@ pub async fn post_otp(
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
     // todo: check what was passed
-    let (base, otp_hash) = pending_email::table
+    let (base, expected_otp_hash) = pending_email::table
         .select((PendingEmailBaseSelect::as_select(), pending_email::otp_hash))
         .filter(pending_email::id.eq(email_id))
         .get_result::<(PendingEmailBaseSelect, Vec<u8>)>(&mut db)
