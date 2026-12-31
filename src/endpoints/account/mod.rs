@@ -10,7 +10,6 @@ use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
-use crate::model::SimpleUuidBuf;
 use axum::Router;
 use axum::extract::State;
 use axum::http::HeaderValue;
@@ -21,7 +20,6 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
 use axum_extra::extract::PrivateCookieJar;
-use std::borrow::Cow;
 use std::sync::Arc;
 
 #[axum_macros::debug_handler]

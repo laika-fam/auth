@@ -23,7 +23,6 @@ use diesel_async::RunQueryDsl as _;
 use hmac::Hmac;
 use hmac::KeyInit as _;
 use hmac::Mac as _;
-use hmac::digest::Digest as _;
 use reqwest::StatusCode;
 use serde::Deserialize;
 use serde::Serialize;

@@ -174,7 +174,7 @@ pub(crate) struct AuthorizeQuery {
 #[axum_macros::debug_handler]
 pub(crate) async fn get(
     State(state): State<AppState>,
-    mut cookies: PrivateCookieJar,
+    cookies: PrivateCookieJar,
     sess: UuidInCookie<SessionCookie>,
     Query(query): Query<AuthorizeQuery>,
 ) -> crate::Result<Response<axum::body::Body>> {
