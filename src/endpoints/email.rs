@@ -3,8 +3,8 @@ use crate::db::PendingEmailKind;
 use crate::db::schema::pending_email;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::WithStatusCode as _;
-use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::cookie::PendingEmailId;
+use crate::endpoints::cookie::UuidInCookie;
 use anyhow::Context as _;
 use axum::Form;
 use axum::Json;
@@ -122,15 +122,24 @@ pub async fn post_otp(
         .with_status_code(StatusCode::UNAUTHORIZED)?;
 
     if base.expired {
-        return Ok((StatusCode::FORBIDDEN, "this email has expired; request another one, if you dare"));
+        return Ok((
+            StatusCode::FORBIDDEN,
+            "this email has expired; request another one, if you dare",
+        ));
     }
 
     if base.attempt_no >= MAX_OTP_ATTEMPTS {
-        return Ok((StatusCode::FORBIDDEN, "too many wrong answers; request another email"));
+        return Ok((
+            StatusCode::FORBIDDEN,
+            "too many wrong answers; request another email",
+        ));
     }
 
     if base.successfully_consumed {
-        return Ok((StatusCode::CONFLICT, "someone has already consumed this email"));
+        return Ok((
+            StatusCode::CONFLICT,
+            "someone has already consumed this email",
+        ));
     }
 
     todo!("depends what kind of email this was")

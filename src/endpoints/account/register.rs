@@ -3,7 +3,9 @@ use crate::db::PendingEmailKind;
 use crate::db::schema::passkey_whitelist;
 use crate::db::schema::pending_email;
 use crate::endpoints::SameOrigin;
-use crate::endpoints::cookie::{PendingEmailId, UuidInCookie};
+use crate::endpoints::cookie::BrowserId;
+use crate::endpoints::cookie::PendingEmailId;
+use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use anyhow::Context as _;
@@ -103,6 +105,7 @@ pub(super) async fn post(
         // allow postgres default
         // id: uuid::Uuid,
         email: &'o str,
+        browser_id: uuid::Uuid,
         kind: PendingEmailKind,
         given_name: &'o str,
         family_name: &'o str,
@@ -114,6 +117,7 @@ pub(super) async fn post(
         fn new(
             state: &AppState,
             email: &'o str,
+            browser_id: uuid::Uuid,
             kind: PendingEmailKind,
             given_name: &'o str,
             family_name: &'o str,
@@ -121,6 +125,7 @@ pub(super) async fn post(
         ) -> Self {
             Self {
                 email,
+                browser_id,
                 kind,
                 given_name,
                 family_name,
@@ -166,12 +171,15 @@ pub(super) async fn post(
         digest.finalize().into_bytes()
     };
 
+    let (browser_id, cookies) = BrowserId::get_or_create(&state, cookies);
+
     let Ok(email_id) = db
         .transaction(async |mut txn| {
             let (email_id, email_token) = diesel::insert_into(pending_email::table)
                 .values(PendingEmailInsert::new(
                     &state,
                     email,
+                    browser_id,
                     PendingEmailKind::Register,
                     &form.given_name,
                     &form.family_name,
@@ -221,10 +229,7 @@ pub(super) async fn post(
 
     drop(db);
 
-    cookies = cookies.add(UuidInCookie::<PendingEmailId>::make(
-        &state,
-        email_id,
-    ));
+    cookies = cookies.add(UuidInCookie::<PendingEmailId>::make(&state, email_id));
 
     Ok(found_redirect("/register/confirm", Some(cookies)))
 }

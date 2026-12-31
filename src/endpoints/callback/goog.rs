@@ -6,9 +6,9 @@ use crate::db::schema::google_grant;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
 use crate::endpoints::cookie::BrowserId;
-use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::cookie::GoogState;
 use crate::endpoints::cookie::SessionCookie;
+use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::redirect_error;
 use crate::model::AccountProvenance;
@@ -74,7 +74,6 @@ pub(crate) fn goog_authorize_url(
 
     url
 }
-
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct GoogleUserInfo {
@@ -322,10 +321,7 @@ async fn start_session(
     });
     state.sessions.insert(session_id, session.clone()).await;
 
-    let mut cookie = UuidInCookie::<SessionCookie>::make(
-        state,
-        session_id,
-    );
+    let mut cookie = UuidInCookie::<SessionCookie>::make(state, session_id);
     cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
 
     cookies = cookies.add(cookie);
@@ -620,10 +616,7 @@ async fn finish_callback(
                     .standalone_goog_states
                     .insert(retry_id, Some(userinfo.id))
                     .await;
-                cookies = cookies.add(UuidInCookie::<GoogState>::make(
-                    state,
-                    retry_id,
-                ));
+                cookies = cookies.add(UuidInCookie::<GoogState>::make(state, retry_id));
             }
             CallbackFlow::Oauth(mut backing_state) => {
                 backing_state.reconsent_for = Some(userinfo.id);

@@ -5,9 +5,9 @@ mod register;
 use crate::AppState;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::callback::goog::goog_authorize_url;
-use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::cookie::GoogState;
 use crate::endpoints::cookie::SessionCookie;
+use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use crate::model::SimpleUuidBuf;
@@ -25,10 +25,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 #[axum_macros::debug_handler]
-async fn get_session(
-    State(state): State<AppState>,
-    sess: UuidInCookie<SessionCookie>,
-) -> Response {
+async fn get_session(State(state): State<AppState>, sess: UuidInCookie<SessionCookie>) -> Response {
     #[derive(serde::Serialize)]
     struct SessionInfo {
         name: Arc<str>,
@@ -63,10 +60,7 @@ async fn signin_goog(
     let url = goog_authorize_url(&state, state_id, None);
     state.standalone_goog_states.insert(state_id, None).await;
 
-    cookies = cookies.add(UuidInCookie::<GoogState>::make(
-        &state,
-        state_id,
-    ));
+    cookies = cookies.add(UuidInCookie::<GoogState>::make(&state, state_id));
     let mut response = found_redirect(String::from(url), Some(cookies));
     *response.status_mut() = StatusCode::SEE_OTHER;
 

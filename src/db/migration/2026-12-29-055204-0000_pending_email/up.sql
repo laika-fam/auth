@@ -4,6 +4,7 @@ create table pending_email
 (
     id                    uuid primary key                  default gen_random_uuid(),
     email                 varchar(90)              not null,
+    browser_id            uuid                     not null,
     kind                  pending_email_kind       not null,
     given_name            varchar                  not null,
     family_name           varchar                  not null,
