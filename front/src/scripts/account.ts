@@ -27,7 +27,7 @@ export async function postAccount(path: string, body?: URLSearchParams) {
   }
 
   if (response.redirected) {
-    return { ok: response.ok, message, location: response.url }
+    return { ok: response.ok, message, location: response.url };
   }
 
   return { ok: response.ok, message };

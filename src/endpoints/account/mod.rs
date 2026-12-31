@@ -66,6 +66,10 @@ async fn signin_goog(
 }
 
 // TODO: /email/otp handler will delegate back
+#[expect(
+    clippy::unused_async,
+    reason = "placeholder until other proof kinds delegate here"
+)]
 pub async fn email_otp() {}
 
 pub(crate) fn router() -> Router<AppState> {

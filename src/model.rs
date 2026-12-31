@@ -237,6 +237,5 @@ pub(crate) struct AccessToken {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum AccountProvenance {
     Google,
-    #[expect(dead_code)]
     Local,
 }

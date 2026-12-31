@@ -1,6 +1,6 @@
 import { createSignal, onSettled, Show } from "solid-js";
 
-import { reloadOnRestore } from "../scripts/account.ts";
+import { postAccount, reloadOnRestore } from "../scripts/account.ts";
 import Status, {
   errorStatus,
   progressStatus,
@@ -18,6 +18,8 @@ type PendingEmail = {
 
 export default function WaitForEmail() {
   const [pendingEmail, setPendingEmail] = createSignal<PendingEmail | undefined>();
+  const [otp, setOtp] = createSignal("");
+  const [pending, setPending] = createSignal(false);
   const [message, setMessage] = createSignal<StatusMessage | undefined>(
     progressStatus("checking for pending email..."),
   );
@@ -39,6 +41,23 @@ export default function WaitForEmail() {
       }
     })();
   });
+
+  const submitOtp = async () => {
+    setPending(true);
+    setMessage(progressStatus("checking that code..."));
+    try {
+      const result = await postAccount("/email/otp", new URLSearchParams({ otp: otp() }));
+      if (result.ok && result.location) {
+        window.location.assign(result.location);
+        return;
+      }
+      setMessage(errorStatus(result.message || "that code was not accepted"));
+    } catch {
+      setMessage(errorStatus("couldn't check that code"));
+    } finally {
+      setPending(false);
+    }
+  };
 
   const VERB = {
     register: "registration",
@@ -65,12 +84,29 @@ export default function WaitForEmail() {
         </p>
         <ol>
           <li>
-            <form method="post" action="/email/otp">
+            <form
+              method="post"
+              action="/email/otp"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submitOtp();
+              }}
+            >
               <label>
                 Enter the code from the email to continue (it looks like{" "}
                 <pre style={{ display: "inline" }}>ruby-crowned-kinglet-23</pre>):{" "}
-                <input type="text" name="otp" autocorrect="off" autocomplete="false" />
+                <input
+                  type="text"
+                  name="otp"
+                  autocorrect="off"
+                  autocomplete="false"
+                  value={otp()}
+                  onInput={(event) => setOtp(event.currentTarget.value)}
+                />
               </label>
+              <button type="submit" disabled={pending()}>
+                continue
+              </button>
             </form>
           </li>
           <li>
