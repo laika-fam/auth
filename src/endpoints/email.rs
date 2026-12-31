@@ -1,9 +1,9 @@
-use core::ops::Add as _;
 use crate::AppState;
 use crate::db::PendingEmailKind;
 use crate::db::schema::pending_email;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::WithStatusCode as _;
+use crate::endpoints::cookie::BrowserId;
 use crate::endpoints::cookie::PendingEmailId;
 use crate::endpoints::cookie::UuidInCookie;
 use anyhow::Context as _;
@@ -14,6 +14,7 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::routing::post;
+use core::ops::Add as _;
 use diesel::ExpressionMethods as _;
 use diesel::HasQuery;
 use diesel::OptionalExtension as _;
@@ -78,6 +79,7 @@ const MAX_OTP_ATTEMPTS: i64 = 5;
 #[diesel(table_name = pending_email)]
 struct PendingEmailBaseSelect {
     kind: PendingEmailKind,
+    browser_id: uuid::Uuid,
     attempt_no: i64,
     successfully_consumed: bool,
     #[diesel(select_expression = pending_email::expires.lt(diesel::dsl::now))]
@@ -93,6 +95,7 @@ pub struct PostOtpForm {
 pub async fn post_otp(
     State(state): State<AppState>,
     email_id: UuidInCookie<PendingEmailId>,
+    browser_id: UuidInCookie<BrowserId>,
     Form(body): Form<PostOtpForm>,
 ) -> crate::Result<impl IntoResponse> {
     let email_id = email_id
@@ -127,6 +130,10 @@ pub async fn post_otp(
         ));
     }
 
+    if Some(base.browser_id) != browser_id.value {
+        return Ok((StatusCode::FORBIDDEN, "nice csrf"));
+    }
+
     if base.successfully_consumed {
         return Ok((
             StatusCode::CONFLICT,
@@ -144,7 +151,10 @@ pub async fn post_otp(
             .filter(pending_email::id.eq(email_id))
             .execute(&mut db)
             .await;
-        return Ok((StatusCode::FORBIDDEN, "wrong OTP, try again (you have limited attempts)"));
+        return Ok((
+            StatusCode::FORBIDDEN,
+            "wrong OTP, try again (you have limited attempts)",
+        ));
     };
 
     todo!("depends what kind of email this was")
