@@ -1,3 +1,4 @@
+use core::ops::Add as _;
 use crate::AppState;
 use crate::db::PendingEmailKind;
 use crate::db::schema::pending_email;
@@ -100,14 +101,6 @@ pub async fn post_otp(
         .context("you have no valid pending email")
         .with_status_code(StatusCode::UNAUTHORIZED)?;
 
-    let otp_hash = {
-        #[expect(clippy::unwrap_used, reason = "hmac key size is variable")]
-        let mut digest = Hmac::<Sha256>::new_from_slice(&state.hmac_secret).unwrap();
-        digest.update(body.otp.as_bytes());
-
-        digest.finalize().into_bytes()
-    };
-
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
     // todo: check what was passed
@@ -141,6 +134,19 @@ pub async fn post_otp(
             "someone has already consumed this email",
         ));
     }
+
+    #[expect(clippy::unwrap_used, reason = "hmac key size is variable")]
+    let mut mac = Hmac::<Sha256>::new_from_slice(&state.hmac_secret).unwrap();
+    mac.update(body.otp.as_bytes());
+
+    let Ok(_) = mac.verify_slice(&expected_otp_hash) else {
+        let _ = diesel::update(pending_email::table)
+            .set(pending_email::attempt_no.eq(pending_email::attempt_no.add(1)))
+            .filter(pending_email::id.eq(email_id))
+            .execute(&mut db)
+            .await;
+        return Ok((StatusCode::FORBIDDEN, "wrong OTP, try again (you have limited attempts)"));
+    };
 
     todo!("depends what kind of email this was")
 }
