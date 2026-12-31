@@ -228,7 +228,6 @@ pub(super) async fn post(
     };
 
     drop(db);
-
     cookies = cookies.add(UuidInCookie::<PendingEmailId>::make(&state, email_id));
 
     Ok(found_redirect("/register/confirm", Some(cookies)))
