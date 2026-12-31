@@ -68,7 +68,7 @@ export default function WaitForEmail() {
               <label>
                 Enter the code from the email to continue (it looks like{" "}
                 <pre style={{ display: "inline" }}>ruby-crowned-kinglet-23</pre>):{" "}
-                <input type="text" />
+                <input type="text" name="otp" autocorrect="off" autocomplete="false" />
               </label>
             </form>
           </li>

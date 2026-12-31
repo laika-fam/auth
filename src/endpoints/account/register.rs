@@ -54,7 +54,7 @@ fn register_email_body(
         issuer: issuer.as_str(),
         otp,
         token_link: issuer
-            .join(&format!("/register/confirm?token={}", token.simple()))
+            .join(&format!("/email/link?token={}", token.simple()))
             .expect("this is clearly a valid path")
             .as_str(),
     }
@@ -221,6 +221,8 @@ pub(super) async fn post(
             "couldn't send your email, for some reason",
         ));
     };
+
+    drop(db);
 
     cookies = cookies.add({
         let mut cookie = Cookie::new(
