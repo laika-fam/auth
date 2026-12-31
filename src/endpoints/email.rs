@@ -231,6 +231,7 @@ pub async fn post_otp(
     #[derive(Debug)]
     enum ConsumeError {
         ProofGone,
+        UserGone,
         Other(anyhow::Error),
     }
 
@@ -295,7 +296,28 @@ pub async fn post_otp(
                         user_id: UserId(user_id),
                     })
                 }
-                _ => todo!(),
+                PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => {
+                    // these could come from the email table, but suppose the user changed their name in the meantime
+                    let Some((user_id, given_name, family_name)) = user_::table
+                        .select((user_::id, user_::given_name, user_::family_name))
+                        .filter(user_::email.eq(&selected.email))
+                        .get_result::<(uuid::Uuid, String, Option<String>)>(&mut txn)
+                        .await
+                        .optional()?
+                    else {
+                        return Err(ConsumeError::UserGone);
+                    };
+
+                    Ok(ConsumedEmail {
+                        email: selected.email,
+                        given_name,
+                        family_name,
+                        user_id: UserId(user_id),
+                    })
+                }
+                PendingEmailKind::SignInOauth => {
+                    todo!("pull backing oauth state from cookie...?")
+                }
             }
         })
         .await
@@ -311,6 +333,12 @@ pub async fn post_otp(
             return Ok(message(
                 StatusCode::CONFLICT,
                 "someone has already consumed this email",
+            ));
+        }
+        Err(ConsumeError::UserGone) => {
+            return Ok(message(
+                StatusCode::BAD_REQUEST,
+                "there is no user account by this email (was it deleted?)",
             ));
         }
     };
@@ -334,6 +362,9 @@ pub async fn post_otp(
         has_google_grant: false,
         google_token_expiry: None,
     });
+
+    // set last proof time
+
     state.sessions.insert(session_id, session).await;
 
     let mut cookie = UuidInCookie::<SessionCookie>::make(&state, session_id);
@@ -341,6 +372,7 @@ pub async fn post_otp(
     cookies = cookies.add(cookie);
     cookies = cookies.remove(UuidInCookie::<PendingEmailId>::remove(&state));
 
+    // TODO: redirect changes based on kind of email
     let mut response = found_redirect("/", Some(cookies));
     *response.status_mut() = StatusCode::SEE_OTHER;
     Ok(response)
