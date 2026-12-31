@@ -8,7 +8,7 @@ import Status, {
   successStatus,
 } from "./Status.tsx";
 
-type PendingEmailKind = "register" | "sign-in" | "manage";
+type PendingEmailKind = "register" | "sign-in-standalone" | "sign-in-oauth" | "manage";
 
 type PendingEmail = {
   email: string;
@@ -42,13 +42,14 @@ export default function WaitForEmail() {
 
   const VERB = {
     register: "registration",
-    "sign-in": "login",
+    "sign-in-standalone": "login",
+    "sign-in-oauth": "login",
     manage: "account management action",
     "": "",
   };
 
   const linkContinuationSentence =
-    pendingEmail()?.kind === "register" ? (
+    pendingEmail()?.kind === "sign-in-oauth" ? (
       <>Then reload this page.</>
     ) : (
       <>Then continue in the newly opened tab.</>

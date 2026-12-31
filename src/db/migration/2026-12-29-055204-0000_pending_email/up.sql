@@ -1,4 +1,4 @@
-create type pending_email_kind as enum ('register', 'sign-in', 'manage');
+create type pending_email_kind as enum ('register', 'sign-in-standalone', 'sign-in-oauth', 'manage');
 
 create table pending_email
 (

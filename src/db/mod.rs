@@ -95,6 +95,7 @@ pub(crate) async fn find_or_create_user(
 #[db_enum(value_style = "kebab-case")]
 pub(crate) enum PendingEmailKind {
     Register,
-    SignIn,
+    SignInStandalone,
+    SignInOauth,
     Manage,
 }

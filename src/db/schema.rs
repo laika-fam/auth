@@ -25,8 +25,10 @@ pub mod rust_types {
     pub enum PendingEmailKind {
         #[diesel(rename = "register")]
         Register,
-        #[diesel(rename = "sign-in")]
-        SignIn,
+        #[diesel(rename = "sign-in-standalone")]
+        SignInStandalone,
+        #[diesel(rename = "sign-in-oauth")]
+        SignInOauth,
         #[diesel(rename = "manage")]
         Manage,
     }

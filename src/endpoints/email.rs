@@ -157,7 +157,7 @@ pub async fn post_otp(
         ));
     };
 
-    todo!("depends what kind of email this was")
+    todo!("depends what kind of email this was, delegate")
 }
 
 #[axum_macros::debug_handler]
