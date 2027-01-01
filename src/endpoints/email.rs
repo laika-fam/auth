@@ -440,8 +440,16 @@ pub async fn post_otp(
         return Ok(found_redirect(String::from(redirect_url), Some(cookies)));
     }
 
-    // TODO: redirect changes based on kind of email
-    let mut response = found_redirect("/", Some(cookies));
+    let mut response = found_redirect(
+        match base.kind {
+            PendingEmailKind::Manage => {
+                todo!("management page url")
+            }
+            PendingEmailKind::Register | PendingEmailKind::SignInStandalone => "/",
+            PendingEmailKind::SignInOauth => unreachable!("already diverged"),
+        },
+        Some(cookies),
+    );
     *response.status_mut() = StatusCode::SEE_OTHER;
     Ok(response)
 }
