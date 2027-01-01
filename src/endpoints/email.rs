@@ -174,16 +174,16 @@ pub async fn post_otp(
         ));
     }
 
-    if Some(base.browser_id) != browser_id.value {
-        return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
-    }
-
     if base.successfully_consumed {
         delete_pending_email(&mut db, email_id).await?;
         return Ok(message(
             StatusCode::CONFLICT,
             "someone has already consumed this email",
         ));
+    }
+
+    if Some(base.browser_id) != browser_id.value {
+        return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
     }
 
     #[expect(clippy::unwrap_used, reason = "hmac key size is variable")]
@@ -204,14 +204,13 @@ pub async fn post_otp(
         ));
     };
 
-    let whitelisted = diesel::select(exists(
+    if !diesel::select(exists(
         passkey_whitelist::table.filter(passkey_whitelist::email.eq(&base.email)),
     ))
     .get_result::<bool>(&mut db)
     .await
-    .context("recheck passkey whitelist")?;
-
-    if !whitelisted {
+    .context("recheck passkey whitelist")?
+    {
         return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
     }
 
