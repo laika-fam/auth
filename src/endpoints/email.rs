@@ -25,6 +25,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
@@ -541,6 +542,21 @@ pub async fn post_otp(
     .await
 }
 
+/// Serves the intervening Astro page. The nested `/email` router owns this path, so
+/// GET cannot fall through to the static frontend.
+pub async fn get_link_page() -> Response {
+    match tokio::task::spawn_blocking(|| std::fs::read("./front-build/email/link/index.html")).await
+    {
+        Ok(Ok(html)) => {
+            ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response()
+        }
+        _ => message(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "couldn't load the email link page",
+        ),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PostLinkForm {
     token: uuid::Uuid,
@@ -569,5 +585,5 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(get_email))
         .route("/otp", post(post_otp))
-        .route("/link", post(post_link))
+        .route("/link", get(get_link_page).post(post_link))
 }
