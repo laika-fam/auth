@@ -72,6 +72,7 @@ struct AppStateInner {
 
     // value is the expected goog account id during the single re-consent round trip
     pub standalone_goog_states: MokaKV<uuid::Uuid, Option<Arc<str>>>,
+    pub last_proof_time: MokaKV<(uuid::Uuid, uuid::Uuid), time::UtcDateTime>,
 
     pub cloudflare_account_id: uuid::Uuid,
     pub cloudflare_api_token: Box<str>,
@@ -164,6 +165,13 @@ impl AppState {
                 .max_capacity(10_000)
                 .initial_capacity(100)
                 .time_to_live(backing_oauth_state_ttl)
+                .build(),
+            last_proof_time: MokaKV::builder()
+                .max_capacity(10_000)
+                .initial_capacity(100)
+                .time_to_live(core::time::Duration::from_secs(assert_var(
+                    "TIME_TO_NEXT_PROOF",
+                )))
                 .build(),
             cloudflare_account_id: assert_var("CLOUDFLARE_ACCOUNT_ID"),
             cloudflare_api_token: assert_var::<String>("CLOUDFLARE_API_TOKEN").into_boxed_str(),
