@@ -9,7 +9,6 @@ pub(crate) use endpoints::Result;
 
 use crate::endpoints::account;
 use crate::endpoints::callback;
-use crate::endpoints::login;
 use crate::endpoints::logout;
 use crate::endpoints::oidc;
 use crate::model::AccessToken;
@@ -197,8 +196,6 @@ async fn main() {
         .nest(
             "/oidc",
             oidc::router()
-                // TODO: this is weird
-                .merge(login::router()),
         )
         .nest("/oauth/cb", callback::router())
         .nest("/account", account::router())

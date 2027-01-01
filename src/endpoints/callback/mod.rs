@@ -1,6 +1,6 @@
 //! callback from downstream oauth providers
 
-pub(crate) mod goog;
+pub(super) mod goog;
 
 use crate::AppState;
 use crate::db::schema::group_whitelist;

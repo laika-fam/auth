@@ -1,7 +1,6 @@
 pub(crate) mod account;
 pub(crate) mod callback;
 pub(crate) mod email;
-pub(crate) mod login;
 pub(crate) mod logout;
 pub mod oidc;
 
