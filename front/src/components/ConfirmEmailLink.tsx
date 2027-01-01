@@ -23,7 +23,7 @@ export default function ConfirmEmailLink() {
     }
     void (async () => {
       try {
-        const result = await postForm("/email/link", new URLSearchParams({ token }));
+        const result = await postForm("/email/link/submit", new URLSearchParams({ token }));
         if (result.ok && result.location) {
           window.location.assign(result.location);
           return;
