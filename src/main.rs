@@ -126,17 +126,17 @@ impl AppState {
             keys,
             cookie_signing_key: cookie::Key::generate(),
             backing_oauth_state_ttl,
-            backing_oauth_states: moka::future::Cache::builder()
+            backing_oauth_states: MokaKV::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
                 .time_to_live(backing_oauth_state_ttl)
                 .build(),
-            standalone_goog_states: moka::future::Cache::builder()
+            standalone_goog_states: MokaKV::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
                 .time_to_live(backing_oauth_state_ttl)
                 .build(),
-            sessions: moka::future::Cache::builder()
+            sessions: MokaKV::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
                 .time_to_live(session_ttl)
@@ -149,12 +149,12 @@ impl AppState {
             email_from_address: assert_var::<String>("EMAIL_FROM_ADDRESS").into_boxed_str(),
             hmac_secret: Box::from(assert_var::<String>("HMAC_SECRET").into_bytes()),
             email_ttl: core::time::Duration::from_secs(assert_var("EMAIL_TTL")),
-            auth_codes: moka::future::Cache::builder()
+            auth_codes: MokaKV::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
                 .time_to_live(core::time::Duration::from_secs(assert_var("AUTH_CODE_TTL")))
                 .build(),
-            access_tokens: moka::future::Cache::builder()
+            access_tokens: MokaKV::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
                 .time_to_live(access_token_ttl)
