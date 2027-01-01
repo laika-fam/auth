@@ -1,4 +1,3 @@
-use crate::AppState;
 use crate::db::PendingEmailKind;
 use crate::db::find_or_create_user;
 use crate::db::schema::passkey_whitelist;
@@ -19,11 +18,12 @@ use crate::model::AuthCode;
 use crate::model::Session;
 use crate::model::SimpleUuidBuf;
 use crate::model::UserId;
+use crate::{AppState, PooledAsyncPgConnection};
 use anyhow::Context as _;
 use axum::Form;
 use axum::Json;
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -89,7 +89,7 @@ pub async fn get_email(
         kind,
         successfully_consumed,
     })
-    .into_response())
+        .into_response())
 }
 
 const MAX_OTP_ATTEMPTS: i64 = 5;
@@ -132,45 +132,16 @@ async fn delete_pending_email(
     Ok(())
 }
 
-#[axum_macros::debug_handler]
-pub async fn post_otp(
-    State(state): State<AppState>,
-    _: SameOrigin,
-    email_id: UuidInCookie<PendingEmailId>,
-    browser_id: UuidInCookie<BrowserId>,
-    mut cookies: PrivateCookieJar,
-    Form(body): Form<PostOtpForm>,
-) -> crate::Result<Response> {
-    let email_id = email_id
-        .value
-        .context("you have no valid pending email")
-        .with_status_code(StatusCode::UNAUTHORIZED)?;
-
-    let mut db = state.db_pool.get().await.context("acquire db")?;
-
-    let (base, expected_otp_hash) = pending_email::table
-        .select((PendingEmailBaseSelect::as_select(), pending_email::otp_hash))
-        .filter(pending_email::id.eq(email_id))
-        .get_result::<(PendingEmailBaseSelect, Vec<u8>)>(&mut db)
-        .await
-        .optional()
-        .context("cannot query db")?
-        .context("you have no valid pending email")
-        .with_status_code(StatusCode::UNAUTHORIZED)?;
+async fn handle_email_attempt(state: &AppState, mut db: PooledAsyncPgConnection, mut cookies: PrivateCookieJar, email_id: uuid::Uuid, browser_id: UuidInCookie<BrowserId>, base: PendingEmailBaseSelect) -> crate::Result<Response> {
+    if Some(base.browser_id) != browser_id.value {
+        return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
+    }
 
     if base.expired {
         delete_pending_email(&mut db, email_id).await?;
         return Ok(message(
             StatusCode::FORBIDDEN,
             "this email has expired; request another one, if you dare",
-        ));
-    }
-
-    if base.attempt_no >= MAX_OTP_ATTEMPTS {
-        delete_pending_email(&mut db, email_id).await?;
-        return Ok(message(
-            StatusCode::FORBIDDEN,
-            "too many wrong answers; request another email",
         ));
     }
 
@@ -182,34 +153,12 @@ pub async fn post_otp(
         ));
     }
 
-    if Some(base.browser_id) != browser_id.value {
-        return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
-    }
-
-    #[expect(clippy::unwrap_used, reason = "hmac key size is variable")]
-    let mut mac = Hmac::<Sha256>::new_from_slice(&state.hmac_secret).unwrap();
-    mac.update(body.otp.as_bytes());
-
-    let Ok(()) = mac.verify_slice(&expected_otp_hash) else {
-        let _ = diesel::update(pending_email::table)
-            .set(pending_email::attempt_no.eq(pending_email::attempt_no.add(1)))
-            .filter(pending_email::id.eq(email_id))
-            .returning(pending_email::attempt_no)
-            .get_result::<i64>(&mut db)
-            .await;
-
-        return Ok(message(
-            StatusCode::FORBIDDEN,
-            "wrong OTP, try again (you have limited attempts)",
-        ));
-    };
-
     if !diesel::select(exists(
         passkey_whitelist::table.filter(passkey_whitelist::email.eq(&base.email)),
     ))
-    .get_result::<bool>(&mut db)
-    .await
-    .context("recheck passkey whitelist")?
+        .get_result::<bool>(&mut db)
+        .await
+        .context("recheck passkey whitelist")?
     {
         return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
     }
@@ -285,9 +234,9 @@ pub async fn post_otp(
                                 .and(pending_email::kind.eq(PendingEmailKind::Register)),
                         ),
                     )
-                    .execute(&mut txn)
-                    .await
-                    .context("invalidate other registration proofs")?;
+                        .execute(&mut txn)
+                        .await
+                        .context("invalidate other registration proofs")?;
 
                     let (user_id, stored_given_name, stored_family_name) = find_or_create_user!(
                         &mut txn,
@@ -297,8 +246,8 @@ pub async fn post_otp(
                         selected.family_name.as_deref(),
                         (user_::id, user_::given_name, user_::family_name),
                     )
-                    .await
-                    .context("find or create user")?;
+                        .await
+                        .context("find or create user")?;
 
                     Ok(ConsumedEmail {
                         email: selected.email,
@@ -359,6 +308,8 @@ pub async fn post_otp(
     {
         return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
     }
+
+    drop(db);
 
     let oauth_backing_state = if let Some((oauth_state_id, _)) = opt_oauth_state {
         let Some(backing_state) = state.backing_oauth_states.remove(&oauth_state_id).await else {
@@ -449,8 +400,74 @@ pub async fn post_otp(
 }
 
 #[axum_macros::debug_handler]
-pub async fn post_link() -> &'static str {
-    // Keep the handler async for axum; `debug_handler` swallows a function-level `expect`.
+pub async fn post_otp(
+    State(state): State<AppState>,
+    _: SameOrigin,
+    email_id: UuidInCookie<PendingEmailId>,
+    browser_id: UuidInCookie<BrowserId>,
+    mut cookies: PrivateCookieJar,
+    Form(body): Form<PostOtpForm>,
+) -> crate::Result<Response> {
+    let email_id = email_id
+        .value
+        .context("you have no valid pending email")
+        .with_status_code(StatusCode::UNAUTHORIZED)?;
+
+    let mut db = state.db_pool.get().await.context("acquire db")?;
+
+    let (base, expected_otp_hash) = pending_email::table
+        .select((PendingEmailBaseSelect::as_select(), pending_email::otp_hash))
+        .filter(pending_email::id.eq(email_id))
+        .get_result::<(PendingEmailBaseSelect, Vec<u8>)>(&mut db)
+        .await
+        .optional()
+        .context("cannot query db")?
+        .context("you have no valid pending email")
+        .with_status_code(StatusCode::UNAUTHORIZED)?;
+
+    #[expect(clippy::unwrap_used, reason = "hmac key size is variable")]
+    let mut mac = Hmac::<Sha256>::new_from_slice(&state.hmac_secret).unwrap();
+    mac.update(body.otp.as_bytes());
+
+    let Ok(()) = mac.verify_slice(&expected_otp_hash) else {
+        let _ = diesel::update(pending_email::table)
+            .set(pending_email::attempt_no.eq(pending_email::attempt_no.add(1)))
+            .filter(pending_email::id.eq(email_id))
+            .returning(pending_email::attempt_no)
+            .get_result::<i64>(&mut db)
+            .await;
+
+        return Ok(message(
+            StatusCode::FORBIDDEN,
+            "wrong OTP, try again (you have limited attempts)",
+        ));
+    };
+
+    if base.attempt_no >= MAX_OTP_ATTEMPTS {
+        delete_pending_email(&mut db, email_id).await?;
+        return Ok(message(
+            StatusCode::FORBIDDEN,
+            "too many wrong answers; request another email",
+        ));
+    }
+
+    handle_email_attempt(&state, db, cookies, email_id, browser_id, base).await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GetLinkQuery {
+    id: uuid::Uuid,
+}
+
+#[axum_macros::debug_handler]
+pub async fn get_link(
+    State(state): State<AppState>,
+    _: SameOrigin,
+    Query(query): Query<GetLinkQuery>,
+    email_id: UuidInCookie<PendingEmailId>,
+    browser_id: UuidInCookie<BrowserId>,
+    mut cookies: PrivateCookieJar,
+) -> &'static str {
     core::future::ready(()).await;
     "todo"
 }
@@ -459,5 +476,5 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(get_email))
         .route("/otp", post(post_otp))
-        .route("/link", get(post_link))
+        .route("/link", get(get_link))
 }

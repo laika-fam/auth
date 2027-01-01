@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::DbConnection;
+use crate::PooledAsyncPgConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::find_or_create_user;
 use crate::db::schema::google_grant;
@@ -203,7 +203,7 @@ fn covers_goog_scope(scope: &str) -> bool {
 
 async fn ensure_grant(
     state: &AppState,
-    mut db: DbConnection,
+    mut db: PooledAsyncPgConnection,
     user_id: uuid::Uuid,
     issued_token: Option<&str>,
     issued_scope: Option<&str>,
