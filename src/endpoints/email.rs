@@ -405,10 +405,11 @@ async fn handle_email_attempt(
         }
     };
 
-    // couldn't check this earlier
-    if !continue_in_previous_tab
-        && let Some((_, backing_state)) = &opt_oauth_state
+    // couldn't check this earlier without consumed email info
+    if let Some((_, backing_state)) = &opt_oauth_state
         && !oauth_email_allowed(&mut db, &backing_state.client_id, &consumed.email).await?
+        // if continue in previous tab, we will check this later
+        && !continue_in_previous_tab
     {
         return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
     }
