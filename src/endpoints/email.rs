@@ -125,7 +125,7 @@ pub(super) mod generate {
         mut db: PooledAsyncPgConnection,
         cookies: PrivateCookieJar,
         email_kind: PendingEmailKind,
-        email: &str,
+        email_trimmed: &str,
         given_name: &str,
         family_name: Option<&str>,
         redirect_to: &'static str,
@@ -134,8 +134,7 @@ pub(super) mod generate {
             todo!()
         }
 
-        let email = email.trim();
-        if email.len() > 90 {
+        if email_trimmed.len() > 90 {
             return Ok(message(
                 StatusCode::BAD_REQUEST,
                 "you should get a shorter email",
@@ -220,7 +219,7 @@ pub(super) mod generate {
                 let (email_id, email_token) = diesel::insert_into(pending_email::table)
                     .values(PendingEmailInsert::new(
                         state,
-                        email,
+                        email_trimmed,
                         browser_id,
                         PendingEmailKind::Register,
                         given_name,
@@ -247,7 +246,7 @@ pub(super) mod generate {
                     ))
                     .bearer_auth(&state.cloudflare_api_token)
                     .json(&SendEmailBody {
-                        to: email,
+                        to: email_trimmed,
                         from: &state.email_from_address,
                         subject: &format!("{}: Verify your email", {
                             #[expect(clippy::unwrap_used, reason = "verified at setup")]

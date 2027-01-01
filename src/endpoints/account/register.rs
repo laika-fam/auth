@@ -32,8 +32,9 @@ pub(super) async fn post(
 ) -> crate::Result<Response> {
     let mut db = state.db_pool.get().await.context("db down?")?;
 
+    let email_trimmed = form.email.trim();
     let whitelisted = diesel::select(exists(
-        passkey_whitelist::table.filter(passkey_whitelist::email.eq(&form.email)),
+        passkey_whitelist::table.filter(passkey_whitelist::email.eq(email_trimmed)),
     ))
     .get_result::<bool>(&mut db)
     .await?;
@@ -50,7 +51,7 @@ pub(super) async fn post(
         db,
         cookies,
         PendingEmailKind::Register,
-        &form.email,
+        email_trimmed,
         &form.given_name,
         Some(&form.family_name),
         "/register/confirm",
