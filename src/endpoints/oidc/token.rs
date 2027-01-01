@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::db::schema::google_grant;
-use crate::db::schema::passkey_whitelist;
+use crate::db::schema::local_whitelist;
 use crate::db::schema::refresh_token;
 use crate::endpoints::NOT_WHITELISTED;
 use crate::endpoints::callback::goog::fetch_userinfo;
@@ -488,8 +488,8 @@ pub(crate) async fn post(
                 db = reacquired;
             } else {
                 match diesel::select(exists(
-                    passkey_whitelist::table
-                        .filter(passkey_whitelist::email.eq(&refresh_token_stored.email)),
+                    local_whitelist::table
+                        .filter(local_whitelist::email.eq(&refresh_token_stored.email)),
                 ))
                 .get_result::<bool>(&mut db)
                 .await

@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::db::schema::passkey_whitelist;
+use crate::db::schema::local_whitelist;
 use crate::endpoints::cookie::BrowserId;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
@@ -95,7 +95,7 @@ pub(crate) async fn get(
         && oidc::oauth_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
         && (sess_state.has_google_grant
             || diesel::select(exists(
-                passkey_whitelist::table.filter(passkey_whitelist::email.eq(&sess_state.email)),
+                local_whitelist::table.filter(local_whitelist::email.eq(&sess_state.email)),
             ))
             .get_result::<bool>(&mut db)
             .await?)

@@ -13,10 +13,10 @@ use diesel_async::RunQueryDsl as _;
 mod authorize;
 mod jwks;
 // mounted in main
+mod login;
 pub(crate) mod openid_config;
 mod token;
 mod userinfo;
-mod login;
 
 pub(super) struct ClientDef {
     pub redirect_uris: &'static [&'static str],

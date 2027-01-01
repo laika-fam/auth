@@ -165,9 +165,7 @@ pub(super) mod generate {
             PendingEmailKind::Register if backing_oauth_state_id.is_none() => {}
             PendingEmailKind::SignInOauth if backing_oauth_state_id.is_some() => {}
             PendingEmailKind::Register | PendingEmailKind::SignInOauth => {
-                return Err(
-                    anyhow::anyhow!("email kind mismatch").into(),
-                );
+                return Err(anyhow::anyhow!("email kind mismatch").into());
             }
             PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => todo!(),
         }
@@ -344,7 +342,7 @@ mod submit {
     use crate::AppState;
     use crate::db::PendingEmailKind;
     use crate::db::find_or_create_user;
-    use crate::db::schema::passkey_whitelist;
+    use crate::db::schema::local_whitelist;
     use crate::db::schema::pending_email;
     use crate::db::schema::user_;
     use crate::endpoints::NOT_WHITELISTED;
@@ -529,7 +527,7 @@ mod submit {
         }
 
         if !diesel::select(exists(
-            passkey_whitelist::table.filter(passkey_whitelist::email.eq(&base.email)),
+            local_whitelist::table.filter(local_whitelist::email.eq(&base.email)),
         ))
         .get_result::<bool>(&mut db)
         .await

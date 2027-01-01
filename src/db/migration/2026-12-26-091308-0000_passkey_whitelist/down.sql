@@ -1,1 +1,0 @@
-drop table passkey_whitelist;

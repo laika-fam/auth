@@ -50,7 +50,7 @@ mod goog {
 mod email {
     use crate::AppState;
     use crate::db::PendingEmailKind;
-    use crate::db::schema::passkey_whitelist;
+    use crate::db::schema::local_whitelist;
     use crate::db::schema::user_;
     use crate::endpoints::cookie::BrowserId;
     use crate::endpoints::cookie::UuidInCookie;
@@ -117,7 +117,7 @@ mod email {
         };
 
         if !diesel::select(exists(
-            passkey_whitelist::table.filter(passkey_whitelist::email.eq(email_trimmed)),
+            local_whitelist::table.filter(local_whitelist::email.eq(email_trimmed)),
         ))
         .get_result::<bool>(&mut db)
         .await

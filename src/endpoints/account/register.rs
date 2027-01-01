@@ -1,6 +1,6 @@
 use crate::AppState;
 use crate::db::PendingEmailKind;
-use crate::db::schema::passkey_whitelist;
+use crate::db::schema::local_whitelist;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::email;
 use crate::endpoints::response::message;
@@ -34,7 +34,7 @@ pub(super) async fn post(
 
     let email_trimmed = form.email.trim();
     let whitelisted = diesel::select(exists(
-        passkey_whitelist::table.filter(passkey_whitelist::email.eq(email_trimmed)),
+        local_whitelist::table.filter(local_whitelist::email.eq(email_trimmed)),
     ))
     .get_result::<bool>(&mut db)
     .await?;

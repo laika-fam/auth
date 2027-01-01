@@ -193,10 +193,7 @@ async fn main() {
     let app_state = AppState::new().await;
     let app = Router::new()
         .route("/.well-known/openid-configuration", get(openid_config::get))
-        .nest(
-            "/oidc",
-            oidc::router()
-        )
+        .nest("/oidc", oidc::router())
         .nest("/oauth/cb", callback::router())
         .nest("/account", account::router())
         .route("/logout", post(logout::post))
