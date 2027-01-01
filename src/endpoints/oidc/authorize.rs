@@ -86,11 +86,11 @@ pub(crate) async fn get(
         }
         // a session this client doesn't accept falls through to sign-in, so the user can switch
         && {
-            let mut db = state.db_pool.get().await.context("acquire db")?;
+            let mut db = state.db_pool.get().await.context("db down?")?;
             oidc::oauth_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
         }
     {
-        // TODO: check passkey_whitelist row exists, check verified
+        // TODO: re-check whitelists?
 
         let auth_code = uuid::Uuid::new_v4();
 

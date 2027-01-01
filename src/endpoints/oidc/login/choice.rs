@@ -48,9 +48,36 @@ mod goog {
 }
 
 mod email {
+    use crate::AppState;
+    use crate::db::PendingEmailKind;
+    use crate::endpoints::email;
+    use anyhow::Context;
+    use axum::Form;
+    use axum::extract::State;
     use axum::response::IntoResponse;
+    use axum_extra::extract::PrivateCookieJar;
+    use serde::Deserialize;
 
-    pub(super) async fn post() -> crate::Result<impl IntoResponse> {
+    #[derive(Debug, Deserialize)]
+    struct PostEmailForm {
+        email: String,
+    }
+
+    pub(super) async fn post(
+        State(state): State<AppState>,
+        cookies: PrivateCookieJar,
+        Form(form): Form<PostEmailForm>,
+    ) -> crate::Result<impl IntoResponse> {
+        // pull name off user table; if DNE, can deny
+        // check email whitelist for client
+        //
+        // email::generate::make_and_send(
+        //     &state,
+        //     state.db_pool.get().await.context("db down?")?,
+        //     cookies,
+        //     PendingEmailKind::SignInOauth,
+        //     &form.email,
+        // )
         core::future::ready(()).await;
         Ok("todo")
     }

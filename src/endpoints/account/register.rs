@@ -30,7 +30,7 @@ pub(super) async fn post(
     cookies: PrivateCookieJar,
     Form(form): Form<RegisterForm>,
 ) -> crate::Result<Response> {
-    let mut db = state.db_pool.get().await.context("acquire db")?;
+    let mut db = state.db_pool.get().await.context("db down?")?;
 
     let whitelisted = diesel::select(exists(
         passkey_whitelist::table.filter(passkey_whitelist::email.eq(&form.email)),

@@ -265,7 +265,7 @@ async fn ensure_grant(
         return Ok(covers_goog_scope(&normalize_scopes(&stored_scope)));
     };
     if granted != stored_scope {
-        let mut db = state.db_pool.get().await.context("acquire db")?;
+        let mut db = state.db_pool.get().await.context("db down?")?;
         diesel::update(
             google_grant::table.filter(
                 google_grant::user_id
@@ -550,7 +550,7 @@ async fn finish_callback(
         ));
     }
 
-    let mut db = match state.db_pool.get().await.context("acquire db") {
+    let mut db = match state.db_pool.get().await.context("db down?") {
         Ok(d) => d,
         Err(e) => return Err((e, Box::new(cookies))),
     };

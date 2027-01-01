@@ -250,7 +250,7 @@ pub(crate) async fn post(
                     return token_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "server_error",
-                        "could not acquire database connection",
+                        "db down?",
                     );
                 };
 
@@ -322,7 +322,7 @@ pub(crate) async fn post(
                 return token_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "server_error",
-                    "could not acquire database connection",
+                    "db down?",
                 );
             };
 
@@ -480,7 +480,7 @@ pub(crate) async fn post(
                     return token_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "server_error",
-                        "could not acquire database connection",
+                        "db down?",
                     );
                 };
                 db = reacquired;

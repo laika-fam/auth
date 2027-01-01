@@ -25,7 +25,7 @@ async fn get_email(
     _: SameOrigin,
     email_id: UuidInCookie<PendingEmailId>,
 ) -> crate::Result<impl IntoResponse> {
-    let mut db = state.db_pool.get().await.context("acquire db")?;
+    let mut db = state.db_pool.get().await.context("db down?")?;
 
     const NOT_FOUND_MESSAGE: &str = "you have no pending email, or it was already answered";
 
@@ -379,7 +379,7 @@ mod submit {
             .context("you have no valid pending email")
             .with_status_code(StatusCode::UNAUTHORIZED)?;
 
-        let mut db = state.db_pool.get().await.context("acquire db")?;
+        let mut db = state.db_pool.get().await.context("db down?")?;
 
         let base = match &attempt_kind {
             EmailAttemptKind::Otp { otp } => {
