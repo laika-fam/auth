@@ -8,14 +8,11 @@ mod serde;
 pub(crate) use endpoints::Result;
 
 use crate::endpoints::account;
-use crate::endpoints::authorize;
 use crate::endpoints::callback;
-use crate::endpoints::jwks;
 use crate::endpoints::login;
 use crate::endpoints::logout;
+use crate::endpoints::oidc;
 use crate::endpoints::openid_config;
-use crate::endpoints::token;
-use crate::endpoints::userinfo;
 use crate::model::AccessToken;
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
@@ -36,10 +33,10 @@ use diesel_async::pooled_connection::deadpool::Pool;
 use endpoints::email;
 use std::sync::Arc;
 
-pub(crate) const EXTREMELY_LOUD_INCORRECT_BUZZER: &str = "[\u{1d404}\u{1d417}\u{1d413}\u{1d411}\u{1d404}\u{1d40c}\u{1d404}\u{1d40b}\u{1d418} \u{1d40b}\u{1d40e}\u{1d414}\u{1d403} \u{1d408}\u{1d40d}\u{1d402}\u{1d40e}\u{1d411}\u{1d411}\u{1d404}\u{1d402}\u{1d413} \u{1d401}\u{1d414}\u{1d419}\u{1d419}\u{1d404}\u{1d411}]";
+const EXTREMELY_LOUD_INCORRECT_BUZZER: &str = "[\u{1d404}\u{1d417}\u{1d413}\u{1d411}\u{1d404}\u{1d40c}\u{1d404}\u{1d40b}\u{1d418} \u{1d40b}\u{1d40e}\u{1d414}\u{1d403} \u{1d408}\u{1d40d}\u{1d402}\u{1d40e}\u{1d411}\u{1d411}\u{1d404}\u{1d402}\u{1d413} \u{1d401}\u{1d414}\u{1d419}\u{1d419}\u{1d404}\u{1d411}]";
 
 #[derive(Clone)]
-struct AppState(pub(crate) Arc<AppStateInner>);
+struct AppState(Arc<AppStateInner>);
 
 impl axum::extract::FromRef<AppState> for cookie::Key {
     fn from_ref(input: &AppState) -> Self {
@@ -47,9 +44,8 @@ impl axum::extract::FromRef<AppState> for cookie::Key {
     }
 }
 
-pub(crate) type MokaKV<K, V> = moka::future::Cache<K, V>;
-pub(crate) type PooledAsyncPgConnection =
-    diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
+type MokaKV<K, V> = moka::future::Cache<K, V>;
+type PooledAsyncPgConnection = diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
 
 struct AppStateInner {
     pub http: reqwest::Client,
@@ -200,11 +196,8 @@ async fn main() {
         .route("/.well-known/openid-configuration", get(openid_config::get))
         .nest(
             "/oidc",
-            Router::new()
-                .route("/jwks.json", get(jwks::get))
-                .route("/authorize", get(authorize::get))
-                .route("/token", post(token::post))
-                .route("/userinfo", get(userinfo::get))
+            oidc::router()
+                // TODO: this is weird
                 .merge(login::router()),
         )
         .nest("/oauth/cb", callback::router())

@@ -63,6 +63,8 @@ async fn get_email(
     .into_response())
 }
 
+pub(super) mod generate {}
+
 mod submit {
     use crate::AppState;
     use crate::db::PendingEmailKind;
@@ -73,11 +75,11 @@ mod submit {
     use crate::endpoints::NOT_WHITELISTED;
     use crate::endpoints::SameOrigin;
     use crate::endpoints::WithStatusCode as _;
-    use crate::endpoints::authorize::oauth_email_allowed;
     use crate::endpoints::cookie::BrowserId;
     use crate::endpoints::cookie::PendingEmailId;
     use crate::endpoints::cookie::SessionCookie;
     use crate::endpoints::cookie::UuidInCookie;
+    use crate::endpoints::oidc::authorize::oauth_email_allowed;
     use crate::endpoints::response::found_redirect;
     use crate::endpoints::response::message;
     use crate::model::AccountProvenance;
@@ -126,7 +128,7 @@ mod submit {
     }
 
     #[derive(Debug, Deserialize)]
-    pub struct PostOtpForm {
+    pub(crate) struct PostOtpForm {
         otp: String,
     }
 
@@ -554,7 +556,7 @@ mod submit {
     }
 
     #[derive(Debug, Deserialize)]
-    pub struct PostLinkForm {
+    pub(super) struct PostLinkForm {
         token: uuid::Uuid,
     }
 

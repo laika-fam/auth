@@ -94,7 +94,7 @@ fn client_redirect_ok(client_id: &str, redirect_url: &str) -> bool {
         .is_some_and(|client| client.redirect_uris.contains(&redirect_url))
 }
 
-pub(crate) async fn oauth_email_allowed(
+pub(in crate::endpoints) async fn oauth_email_allowed(
     db: &mut AsyncPgConnection,
     client_id: &str,
     email: &str,
@@ -136,7 +136,7 @@ where
     })
 }
 
-pub(crate) async fn standalone_email_allowed(
+pub(in crate::endpoints) async fn standalone_email_allowed(
     db: &mut AsyncPgConnection,
     email: &str,
 ) -> anyhow::Result<bool> {
@@ -271,8 +271,8 @@ pub(crate) async fn get(
             client_id: query.client_id,
             redirect_uri: Arc::new(redirect_uri.clone()),
             state: query.state,
-            code_challenge: query.code_challenge,
             nonce: query.nonce,
+            code_challenge: query.code_challenge,
             scope: query.scope,
             browser_id,
             reconsent_for: None,

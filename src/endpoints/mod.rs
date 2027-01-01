@@ -1,13 +1,10 @@
 pub(crate) mod account;
-pub(crate) mod authorize;
 pub(crate) mod callback;
 pub(crate) mod email;
-pub(crate) mod jwks;
 pub(crate) mod login;
 pub(crate) mod logout;
+pub mod oidc;
 pub(crate) mod openid_config;
-pub(crate) mod token;
-pub(crate) mod userinfo;
 
 use crate::AppState;
 use axum::extract::FromRequestParts;
@@ -32,6 +29,7 @@ mod cookie {
     use core::marker::PhantomData;
     use std::borrow::Cow;
 
+    // TODO: hide better
     pub(crate) trait AppCookie {
         const NAME_HTTP: &'static str;
         const NAME_HTTPS: &'static str;
@@ -73,6 +71,7 @@ mod cookie {
         cookie
     }
 
+    // TODO: hide better
     pub(crate) struct SessionCookie;
 
     impl AppCookie for SessionCookie {
@@ -83,7 +82,7 @@ mod cookie {
         const PATH_HTTP: &'static str = "/";
     }
 
-    pub(crate) struct BrowserId;
+    pub(super) struct BrowserId;
 
     impl AppCookie for BrowserId {
         const NAME_HTTP: &'static str = "browser_id";
@@ -95,7 +94,7 @@ mod cookie {
     }
 
     impl BrowserId {
-        pub(crate) fn get_or_create(
+        pub fn get_or_create(
             state: &AppState,
             mut cookies: PrivateCookieJar,
         ) -> (uuid::Uuid, PrivateCookieJar) {
@@ -110,7 +109,7 @@ mod cookie {
         }
     }
 
-    pub(crate) struct PendingEmailId;
+    pub(super) struct PendingEmailId;
 
     impl AppCookie for PendingEmailId {
         const NAME_HTTP: &'static str = "email_id";
@@ -121,7 +120,7 @@ mod cookie {
     }
 
     /// OAuth state for standalone Google sign-in (not OIDC authorize).
-    pub(crate) struct GoogState;
+    pub(super) struct GoogState;
 
     impl AppCookie for GoogState {
         const NAME_HTTP: &'static str = "goog_state";
@@ -133,7 +132,7 @@ mod cookie {
 
     impl GoogState {
         /// Removes the cookie when its value matches `query_state`; returns whether it matched.
-        pub(crate) fn take_if_matches(
+        pub fn take_if_matches(
             state: &AppState,
             mut cookies: PrivateCookieJar,
             query_state: uuid::Uuid,
@@ -153,6 +152,7 @@ mod cookie {
         jar.get(cookie_name::<C>(state))?.value().parse().ok()
     }
 
+    // TODO: hide better
     #[expect(clippy::partial_pub_fields, reason = "yeah man")]
     pub(crate) struct UuidInCookie<C: AppCookie> {
         pub value: Option<uuid::Uuid>,
@@ -160,21 +160,21 @@ mod cookie {
     }
 
     impl<C: AppCookie> UuidInCookie<C> {
-        pub(crate) fn from_jar(state: &AppState, jar: &PrivateCookieJar) -> Self {
+        pub fn from_jar(state: &AppState, jar: &PrivateCookieJar) -> Self {
             Self {
                 value: read_uuid::<C>(state, jar),
                 _marker: PhantomData,
             }
         }
 
-        pub(crate) fn make(state: &AppState, id: uuid::Uuid) -> Cookie<'static> {
+        pub fn make(state: &AppState, id: uuid::Uuid) -> Cookie<'static> {
             make_base::<C>(
                 state,
                 Cow::Owned(SimpleUuidBuf::from(id).as_ref().to_owned()),
             )
         }
 
-        pub(crate) fn remove(state: &AppState) -> Cookie<'static> {
+        pub fn remove(state: &AppState) -> Cookie<'static> {
             make_base::<C>(state, Cow::Borrowed(""))
         }
     }
@@ -211,7 +211,10 @@ mod response {
     use serde::Serialize;
     use std::borrow::Cow;
 
-    pub fn found_redirect<L>(location: L, cookies: Option<PrivateCookieJar>) -> Response<Body>
+    pub(super) fn found_redirect<L>(
+        location: L,
+        cookies: Option<PrivateCookieJar>,
+    ) -> Response<Body>
     where
         L: AsRef<[u8]> + 'static,
     {
@@ -231,7 +234,7 @@ mod response {
             .into_response()
     }
 
-    pub fn redirect_error(
+    pub(super) fn redirect_error(
         redirect_uri: Cow<'_, url::Url>,
         error: &str,
         error_description: Option<&str>,
@@ -252,7 +255,11 @@ mod response {
         found_redirect(String::from(redirect_uri), Some(cookies))
     }
 
-    pub fn token_error(status: StatusCode, error: &str, error_description: &str) -> Response<Body> {
+    pub(super) fn token_error(
+        status: StatusCode,
+        error: &str,
+        error_description: &str,
+    ) -> Response<Body> {
         #[derive(Debug, Serialize)]
         struct ErrorBody<'e> {
             error: &'e str,
@@ -278,7 +285,7 @@ mod response {
         response
     }
 
-    pub fn message(status: StatusCode, message: &str) -> Response {
+    pub(super) fn message(status: StatusCode, message: &str) -> Response {
         let mut response =
             (status, Json(serde_json::json!({ "message": message }))).into_response();
         response.headers_mut().insert(
@@ -288,7 +295,7 @@ mod response {
         response
     }
 
-    pub fn oauth_state_rejected() -> Response {
+    pub(super) fn oauth_state_rejected() -> Response {
         message(
             StatusCode::BAD_REQUEST,
             "this can't be done from inside an oauth flow",
@@ -330,8 +337,9 @@ impl FromRequestParts<AppState> for SameOrigin {
     }
 }
 
+// if need to raise visibility, move to model
 #[derive(Debug, Deserialize)]
-pub struct CloudflareResponse<T> {
+struct CloudflareResponse<T> {
     errors: Vec<CloudflareMessage>,
     messages: Vec<CloudflareMessage>,
     // success: bool,
@@ -339,7 +347,7 @@ pub struct CloudflareResponse<T> {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CloudflareMessage {
+struct CloudflareMessage {
     code: u64,
     // message: String,
     // documentation_url: Option<String>,
