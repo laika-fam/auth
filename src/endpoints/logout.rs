@@ -18,7 +18,7 @@ pub(crate) async fn post(
     if let Some(sess_id) = sess.value
         && let Ok(mut db) = state.db_pool.get().await
     {
-        let _ = crate::db::delete_session(&mut db, sess_id).await;
+        let _ = crate::model::Session::delete(&mut db, sess_id).await;
     }
 
     cookies = cookies.remove(UuidInCookie::<SessionCookie>::remove(&state));

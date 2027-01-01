@@ -30,7 +30,6 @@ use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 use serde::Serialize;
 use sha2::Digest as _;
-use std::sync::Arc;
 
 const BASE64_ENGINE: base64::engine::GeneralPurpose =
     base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -180,7 +179,7 @@ pub(crate) async fn post(
                     "db down?",
                 );
             };
-            let auth_code = match crate::db::take_auth_code(&mut db, code).await {
+            let auth_code = match crate::model::AuthCode::take(&mut db, code).await {
                 Ok(Some(auth_code)) => auth_code,
                 Ok(None) => {
                     return token_error(
@@ -200,7 +199,7 @@ pub(crate) async fn post(
             drop(db);
 
             if client_id.is_some_and(|i| *auth_code.client_id != *i)
-                || redirect_uri != *auth_code.redirect_uri
+                || redirect_uri != auth_code.redirect_uri
                 || *auth_code.code_challenge
                     != BASE64_ENGINE.encode(sha2::Sha256::digest(&*code_verifier))
             {
@@ -249,24 +248,21 @@ pub(crate) async fn post(
                     );
                 };
 
-                if crate::db::insert_access_token(
-                    &mut db,
-                    access_token_id,
-                    &AccessToken {
-                        user_id: auth_code.session.user_id,
-                        email: auth_code.session.email.clone(),
-                        email_verified: auth_code.session.email_verified,
-                        name: auth_code.session.name.clone(),
-                        given_name: auth_code.session.given_name.clone(),
-                        family_name: auth_code.session.family_name.clone(),
-                        picture: auth_code.session.picture.clone(),
-                        locale: auth_code.session.locale.clone(),
-                        groups,
-                        scope: auth_code.session.scope.clone(),
-                        exp: access_token_expires_at,
-                    },
-                    &auth_code.client_id,
-                )
+                if (AccessToken {
+                    user_id: auth_code.session.user_id,
+                    email: auth_code.session.email.to_string(),
+                    email_verified: auth_code.session.email_verified,
+                    name: auth_code.session.name.to_string(),
+                    given_name: auth_code.session.given_name.as_deref().map(str::to_owned),
+                    family_name: auth_code.session.family_name.as_deref().map(str::to_owned),
+                    picture: auth_code.session.picture.as_deref().map(str::to_owned),
+                    locale: auth_code.session.locale.as_deref().map(str::to_owned),
+                    client_id: auth_code.client_id.to_string(),
+                    groups,
+                    scope: auth_code.session.scope.to_string(),
+                    exp: access_token_expires_at,
+                })
+                .insert(&mut db, access_token_id)
                 .await
                 .is_err()
                 {
@@ -386,7 +382,7 @@ pub(crate) async fn post(
                 );
             }
 
-            let mut new_google_access_token = None::<Arc<str>>;
+            let mut new_google_access_token = None::<Box<str>>;
             let mut new_google_token_expiry = None::<time::UtcDateTime>;
             let mut email_verified = false;
             let mut given_name = None::<String>;
@@ -592,24 +588,21 @@ pub(crate) async fn post(
                         "db down?",
                     );
                 };
-                if crate::db::insert_access_token(
-                    &mut db,
-                    new_access_token_id,
-                    &AccessToken {
-                        user_id: UserId(refresh_token_stored.user_id),
-                        email: Arc::from(refresh_token_stored.email.clone()),
-                        email_verified,
-                        name: Arc::from(refresh_token_stored.name.clone()),
-                        given_name: given_name.clone().map(Arc::from),
-                        family_name: family_name.clone().map(Arc::from),
-                        picture: refresh_token_stored.picture.clone().map(Arc::from),
-                        locale: locale.clone().map(Arc::from),
-                        groups,
-                        scope: Arc::from(refresh_token_stored.scope.clone()),
-                        exp: access_token_expires_at,
-                    },
-                    &refresh_token_stored.client_id,
-                )
+                if (AccessToken {
+                    user_id: UserId(refresh_token_stored.user_id),
+                    email: refresh_token_stored.email.clone(),
+                    email_verified,
+                    name: refresh_token_stored.name.clone(),
+                    given_name: given_name.clone(),
+                    family_name: family_name.clone(),
+                    picture: refresh_token_stored.picture.clone(),
+                    locale: locale.clone(),
+                    client_id: refresh_token_stored.client_id.clone(),
+                    groups,
+                    scope: refresh_token_stored.scope.clone(),
+                    exp: access_token_expires_at,
+                })
+                .insert(&mut db, new_access_token_id)
                 .await
                 .is_err()
                 {

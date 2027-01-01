@@ -33,7 +33,7 @@ async fn get_session(State(state): State<AppState>, sess: UuidInCookie<SessionCo
 
     if let Some(sess_id) = sess.value
         && let Ok(mut db) = state.db_pool.get().await
-        && let Ok(Some(session)) = crate::db::get_session(&mut db, sess_id).await
+        && let Ok(Some(session)) = crate::model::Session::get(&mut db, sess_id).await
     {
         let mut response = axum::Json(SessionInfo {
             name: session.name.clone(),
@@ -59,8 +59,13 @@ async fn signin_goog(
     let state_id = uuid::Uuid::new_v4();
     let url = goog_authorize_url(&state, state_id, None);
     let mut db = state.db_pool.get().await.context("db down?")?;
-    crate::db::insert_standalone_goog_state(&mut db, state_id, None, state.backing_oauth_state_ttl)
-        .await?;
+    crate::model::insert_standalone_goog_state(
+        &mut db,
+        state_id,
+        None,
+        state.backing_oauth_state_ttl,
+    )
+    .await?;
     drop(db);
 
     cookies = cookies.add(UuidInCookie::<GoogState>::make(&state, state_id));

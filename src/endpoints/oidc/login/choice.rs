@@ -36,7 +36,7 @@ mod goog {
         let Ok(mut db) = state.db_pool.get().await else {
             return (StatusCode::INTERNAL_SERVER_ERROR, "db down?").into_response();
         };
-        let Ok(backing_state) = crate::db::get_backing_oauth_state(&mut db, form.state).await
+        let Ok(backing_state) = crate::model::BackingOauthState::get(&mut db, form.state).await
         else {
             return (StatusCode::INTERNAL_SERVER_ERROR, "db down?").into_response();
         };
@@ -101,7 +101,7 @@ mod email {
         }
 
         let mut db = state.db_pool.get().await.context("db down?")?;
-        let Some(backing_state) = crate::db::get_backing_oauth_state(&mut db, form.state).await?
+        let Some(backing_state) = crate::model::BackingOauthState::get(&mut db, form.state).await?
         else {
             return Ok(message(StatusCode::BAD_REQUEST, UNKNOWN_STATE));
         };

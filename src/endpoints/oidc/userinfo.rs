@@ -39,23 +39,23 @@ pub(crate) async fn get(
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
 
-    let Ok(stored) = crate::db::get_access_token(&mut db, bearer_uuid).await else {
+    let Ok(stored) = crate::model::AccessToken::get(&mut db, bearer_uuid).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let Some(mut stored) = stored else {
+    let Some(mut access_token_stored) = stored else {
         return invalid_token();
     };
 
-    if stored.token.exp < time::UtcDateTime::now() {
+    if access_token_stored.exp < time::UtcDateTime::now() {
         // this is probably a very short span of time
         // but kill the key anyway
-        let _ = crate::db::delete_access_token(&mut db, bearer_uuid).await;
+        let _ = crate::model::AccessToken::delete(&mut db, bearer_uuid).await;
         return invalid_token();
     }
     drop(db);
 
-    stored.token.groups = crate::endpoints::oidc::get_client_groups(&stored.client_id);
-    let access_token_stored = stored.token;
+    access_token_stored.groups =
+        crate::endpoints::oidc::get_client_groups(&access_token_stored.client_id);
 
     #[derive(Debug, Serialize)]
     struct UserinfoResponse<'o> {
@@ -90,9 +90,9 @@ pub(crate) async fn get(
 
     let mut response = axum::Json(&UserinfoResponse {
         sub: access_token_stored.user_id,
-        email: scope_email.then_some(&*access_token_stored.email),
+        email: scope_email.then_some(access_token_stored.email.as_str()),
         email_verified: scope_email.then_some(access_token_stored.email_verified),
-        name: scope_profile.then_some(&*access_token_stored.name),
+        name: scope_profile.then_some(access_token_stored.name.as_str()),
         given_name: scope_profile
             .then_some(access_token_stored.given_name.as_deref())
             .flatten(),

@@ -543,7 +543,7 @@ mod submit {
                 return Ok(message(StatusCode::BAD_REQUEST, "where'd your state go?"));
             };
             let Some(backing_state) =
-                crate::db::get_backing_oauth_state(&mut db, oauth_state_id).await?
+                crate::model::BackingOauthState::get(&mut db, oauth_state_id).await?
             else {
                 return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
             };
@@ -711,7 +711,7 @@ mod submit {
             None
         } else if let Some((oauth_state_id, _)) = opt_oauth_state {
             let Some(backing_state) =
-                crate::db::take_backing_oauth_state(&mut db, oauth_state_id).await?
+                crate::model::BackingOauthState::take(&mut db, oauth_state_id).await?
             else {
                 return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
             };
@@ -721,7 +721,7 @@ mod submit {
         };
 
         let session_id = uuid::Uuid::new_v4();
-        let session = Arc::new(Session {
+        let session = Session {
             user_id: consumed.user_id,
             browser_id: base.browser_id,
             email: Arc::from(consumed.email),
@@ -742,9 +742,9 @@ mod submit {
             google_access_token: None,
             has_google_grant: false,
             google_token_expiry: None,
-        });
+        };
 
-        crate::db::insert_last_proof_time(
+        crate::model::insert_last_proof_time(
             &mut db,
             consumed.user_id.0,
             base.browser_id,
@@ -752,7 +752,9 @@ mod submit {
             state.time_to_next_proof,
         )
         .await?;
-        crate::db::insert_session(&mut db, session_id, &session, state.session_ttl).await?;
+        session
+            .insert(&mut db, session_id, state.session_ttl)
+            .await?;
         drop(db);
 
         let mut cookie = UuidInCookie::<SessionCookie>::make(state, session_id);
@@ -774,18 +776,17 @@ mod submit {
         if let Some(backing_state) = oauth_backing_state {
             let auth_code_id = uuid::Uuid::new_v4();
             let mut db = state.db_pool.get().await.context("db down?")?;
-            crate::db::insert_auth_code(
-                &mut db,
-                auth_code_id,
-                &AuthCode {
-                    session,
-                    client_id: backing_state.client_id,
-                    redirect_uri: backing_state.redirect_uri.clone(),
-                    nonce: backing_state.nonce,
-                    code_challenge: backing_state.code_challenge,
-                },
-                state.auth_code_ttl,
-            )
+            AuthCode {
+                session,
+                client_id: backing_state.client_id.to_string().into_boxed_str(),
+                redirect_uri: (*backing_state.redirect_uri).clone(),
+                nonce: backing_state
+                    .nonce
+                    .as_deref()
+                    .map(|nonce| nonce.to_owned().into_boxed_str()),
+                code_challenge: backing_state.code_challenge.to_string().into_boxed_str(),
+            }
+            .insert(&mut db, auth_code_id, state.auth_code_ttl)
             .await?;
             drop(db);
 

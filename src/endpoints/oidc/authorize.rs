@@ -85,7 +85,7 @@ pub(crate) async fn get(
     let mut db = state.db_pool.get().await.context("db down?")?;
 
     if let Some(sess_id) = sess.value
-        && let Some(sess_state) = crate::db::get_session(&mut db, sess_id).await?
+        && let Some(sess_state) = Session::get(&mut db, sess_id).await?
         && query.prompt != Some(PromptType::Consent)
         && {
             let session_scopes = sess_state.scope.split(' ').collect::<HashSet<&str>>();
@@ -102,21 +102,20 @@ pub(crate) async fn get(
     {
         let auth_code = uuid::Uuid::new_v4();
 
-        crate::db::insert_auth_code(
-            &mut db,
-            auth_code,
-            &AuthCode {
-                session: Arc::new(Session {
-                    scope: query.scope,
-                    ..sess_state
-                }),
-                client_id: query.client_id.clone(),
-                redirect_uri: Arc::new(redirect_uri.clone()),
-                nonce: query.nonce.clone(),
-                code_challenge: query.code_challenge.clone(),
+        AuthCode {
+            session: Session {
+                scope: query.scope,
+                ..sess_state
             },
-            state.auth_code_ttl,
-        )
+            client_id: query.client_id.to_string().into_boxed_str(),
+            redirect_uri: redirect_uri.clone(),
+            nonce: query
+                .nonce
+                .as_deref()
+                .map(|nonce| nonce.to_owned().into_boxed_str()),
+            code_challenge: query.code_challenge.to_string().into_boxed_str(),
+        }
+        .insert(&mut db, auth_code, state.auth_code_ttl)
         .await?;
         drop(db);
 
@@ -160,13 +159,9 @@ pub(crate) async fn get(
             reconsent_for: None,
         };
         let id = uuid::Uuid::new_v4();
-        crate::db::insert_backing_oauth_state(
-            &mut db,
-            id,
-            &backing_state,
-            state.backing_oauth_state_ttl,
-        )
-        .await?;
+        backing_state
+            .insert(&mut db, id, state.backing_oauth_state_ttl)
+            .await?;
         id
     };
 

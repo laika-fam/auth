@@ -110,7 +110,7 @@ pub(crate) async fn fetch_userinfo(
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct GoogleRefreshResponse {
-    pub access_token: Arc<str>,
+    pub access_token: Box<str>,
     pub expires_in: u64,
     pub scope: Option<Box<str>>,
 }
@@ -284,7 +284,7 @@ async fn ensure_grant(
 // https://github.com/laggycomputer/pushflow
 #[derive(Debug, Deserialize)]
 struct GoogleExchangeResponse {
-    access_token: Arc<str>,
+    access_token: Box<str>,
     expires_in: u64,
     refresh_token: Option<Box<str>>,
     // we don't yet deal with time-based access
@@ -303,11 +303,11 @@ async fn start_session(
     tokens: GoogleExchangeResponse,
     got_tokens_at: time::UtcDateTime,
     scope: Arc<str>,
-) -> (anyhow::Result<Arc<Session>>, PrivateCookieJar) {
+) -> (anyhow::Result<Session>, PrivateCookieJar) {
     let (browser_id, mut cookies) = BrowserId::get_or_create(state, cookies);
 
     let session_id = uuid::Uuid::new_v4();
-    let session = Arc::new(Session {
+    let session = Session {
         user_id,
         browser_id,
         email: userinfo.email,
@@ -323,10 +323,12 @@ async fn start_session(
         google_token_expiry: Some(
             got_tokens_at.add(time::Duration::new(tokens.expires_in.cast_signed(), 0)),
         ),
-    });
+    };
     let session_result = async {
         let mut db = state.db_pool.get().await.context("db down?")?;
-        crate::db::insert_session(&mut db, session_id, &session, state.session_ttl).await?;
+        session
+            .insert(&mut db, session_id, state.session_ttl)
+            .await?;
         anyhow::Ok(())
     }
     .await;
@@ -366,21 +368,19 @@ enum CallbackFlow {
 impl CallbackFlow {
     async fn peek(state: &AppState, id: &uuid::Uuid) -> anyhow::Result<Option<Self>> {
         let mut db = state.db_pool.get().await.context("db down?")?;
-        if let Some(reconsent_for) = crate::db::get_standalone_goog_state(&mut db, *id).await? {
+        if let Some(reconsent_for) = crate::model::get_standalone_goog_state(&mut db, *id).await? {
             return Ok(Some(Self::Standalone { reconsent_for }));
         }
-        Ok(crate::db::get_backing_oauth_state(&mut db, *id)
-            .await?
-            .map(Self::Oauth))
+        Ok(BackingOauthState::get(&mut db, *id).await?.map(Self::Oauth))
     }
 
     async fn consume(&self, state: &AppState, id: &uuid::Uuid) -> anyhow::Result<Option<Self>> {
         let mut db = state.db_pool.get().await.context("db down?")?;
         match self {
-            Self::Standalone { .. } => Ok(crate::db::take_standalone_goog_state(&mut db, *id)
+            Self::Standalone { .. } => Ok(crate::model::take_standalone_goog_state(&mut db, *id)
                 .await?
                 .map(|reconsent_for| Self::Standalone { reconsent_for })),
-            Self::Oauth(_) => Ok(crate::db::take_backing_oauth_state(&mut db, *id)
+            Self::Oauth(_) => Ok(BackingOauthState::take(&mut db, *id)
                 .await?
                 .map(Self::Oauth)),
         }
@@ -647,7 +647,7 @@ async fn finish_callback(
         };
         match flow {
             CallbackFlow::Standalone { .. } => {
-                if let Err(e) = crate::db::insert_standalone_goog_state(
+                if let Err(e) = crate::model::insert_standalone_goog_state(
                     &mut db,
                     retry_id,
                     Some(&userinfo.id),
@@ -662,13 +662,9 @@ async fn finish_callback(
             CallbackFlow::Oauth(mut backing_state) => {
                 backing_state.reconsent_for = Some(userinfo.id);
                 let browser_id = backing_state.browser_id;
-                if let Err(e) = crate::db::insert_backing_oauth_state(
-                    &mut db,
-                    retry_id,
-                    &backing_state,
-                    state.backing_oauth_state_ttl,
-                )
-                .await
+                if let Err(e) = backing_state
+                    .insert(&mut db, retry_id, state.backing_oauth_state_ttl)
+                    .await
                 {
                     return Err((e, Box::new(cookies)));
                 }
@@ -708,18 +704,17 @@ async fn finish_callback(
         Ok(d) => d,
         Err(e) => return Err((e, Box::new(cookies))),
     };
-    if let Err(e) = crate::db::insert_auth_code(
-        &mut db,
-        auth_code_id,
-        &AuthCode {
-            session,
-            client_id: backing_state.client_id,
-            redirect_uri: backing_state.redirect_uri.clone(),
-            nonce: backing_state.nonce,
-            code_challenge: backing_state.code_challenge,
-        },
-        state.auth_code_ttl,
-    )
+    if let Err(e) = (AuthCode {
+        session,
+        client_id: backing_state.client_id.to_string().into_boxed_str(),
+        redirect_uri: (*backing_state.redirect_uri).clone(),
+        nonce: backing_state
+            .nonce
+            .as_deref()
+            .map(|nonce| nonce.to_owned().into_boxed_str()),
+        code_challenge: backing_state.code_challenge.to_string().into_boxed_str(),
+    })
+    .insert(&mut db, auth_code_id, state.auth_code_ttl)
     .await
     {
         return Err((e, Box::new(cookies)));
