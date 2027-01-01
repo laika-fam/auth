@@ -210,9 +210,7 @@ async fn main() {
         .nest("/oauth/cb", callback::router())
         .nest("/account", account::router())
         .route("/logout", post(logout::post))
-        .route("/email", get(email::get_email))
-        .route("/email/otp", post(email::post_otp))
-        .route("/email/link/submit", post(email::post_link))
+        .nest("/email", email::router())
         .fallback_service(
             tower_http::services::ServeDir::new("./front-build")
                 .append_index_html_on_directories(true),

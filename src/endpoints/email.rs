@@ -12,6 +12,7 @@ use crate::endpoints::cookie::BrowserId;
 use crate::endpoints::cookie::PendingEmailId;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
+use crate::endpoints::email;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use crate::model::AccountProvenance;
@@ -22,10 +23,13 @@ use crate::model::UserId;
 use anyhow::Context as _;
 use axum::Form;
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
+use axum::routing::get;
+use axum::routing::post;
 use axum_extra::extract::PrivateCookieJar;
 use core::ops::Add as _;
 use diesel::BoolExpressionMethods as _;
@@ -46,7 +50,7 @@ use sha2::Sha256;
 use std::sync::Arc;
 
 #[axum_macros::debug_handler]
-pub async fn get_email(
+async fn get_email(
     State(state): State<AppState>,
     _: SameOrigin,
     email_id: UuidInCookie<PendingEmailId>,
@@ -514,7 +518,7 @@ async fn handle_email_attempt(
 }
 
 #[axum_macros::debug_handler]
-pub async fn post_otp(
+async fn post_otp(
     State(state): State<AppState>,
     _: SameOrigin,
     cookies: PrivateCookieJar,
@@ -538,7 +542,7 @@ pub struct PostLinkForm {
 }
 
 #[axum_macros::debug_handler]
-pub async fn post_link(
+async fn post_link(
     State(state): State<AppState>,
     _: SameOrigin,
     cookies: PrivateCookieJar,
@@ -554,4 +558,11 @@ pub async fn post_link(
         browser_id,
     )
     .await
+}
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/", get(get_email))
+        .route("/otp", post(post_otp))
+        .route("/link/submit", post(post_link))
 }
