@@ -23,7 +23,6 @@ use anyhow::Context as _;
 use axum::Form;
 use axum::Json;
 use axum::Router;
-use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -136,7 +135,7 @@ async fn delete_pending_email(
 #[derive(Debug)]
 enum EmailAttemptKind {
     Otp { otp: String },
-    Link { id: uuid::Uuid },
+    Link { token: uuid::Uuid },
 }
 
 async fn handle_email_attempt(
@@ -153,11 +152,7 @@ async fn handle_email_attempt(
 
     let mut db = state.db_pool.get().await.context("acquire db")?;
 
-    if matches!(attempt_kind, EmailAttemptKind::Link { .. }) {
-        todo!()
-    }
-
-    let base = match attempt_kind {
+    let base = match &attempt_kind {
         EmailAttemptKind::Otp { otp } => {
             let (base, expected_otp_hash) = pending_email::table
                 .select((PendingEmailBaseSelect::as_select(), pending_email::otp_hash))
@@ -196,8 +191,8 @@ async fn handle_email_attempt(
             }
             base
         }
-        EmailAttemptKind::Link { id } => {
-            let (base, link_id) = pending_email::table
+        EmailAttemptKind::Link { token } => {
+            let (base, link_token) = pending_email::table
                 .select((
                     PendingEmailBaseSelect::as_select(),
                     pending_email::link_token,
@@ -210,7 +205,7 @@ async fn handle_email_attempt(
                 .context("you have no valid pending email")
                 .with_status_code(StatusCode::UNAUTHORIZED)?;
 
-            if id != link_id {
+            if token != &link_token {
                 return Ok(message(
                     StatusCode::FORBIDDEN,
                     "this email is no longer valid",
@@ -267,6 +262,17 @@ async fn handle_email_attempt(
         None
     };
 
+    let retain_oauth_link = matches!(attempt_kind, EmailAttemptKind::Link { .. })
+        && base.kind == PendingEmailKind::SignInOauth;
+
+    // OAuth OTP still spends the proof before this check. A retained link must not.
+    if retain_oauth_link
+        && let Some((_, backing_state)) = &opt_oauth_state
+        && !oauth_email_allowed(&mut db, &backing_state.client_id, &base.email).await?
+    {
+        return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
+    }
+
     #[derive(Debug)]
     struct ConsumedEmail {
         email: String,
@@ -301,14 +307,28 @@ async fn handle_email_attempt(
 
     let consumed = match db
         .transaction(async |mut txn| {
-            let Some(selected) =
+            let Some(selected) = (if retain_oauth_link {
+                diesel::update(
+                    pending_email::table.filter(
+                        pending_email::id
+                            .eq(email_id)
+                            .and(pending_email::successfully_consumed.eq(false)),
+                    ),
+                )
+                .set(pending_email::successfully_consumed.eq(true))
+                .returning(SelectEmail::as_select())
+                .get_result::<SelectEmail>(&mut txn)
+                .await
+                .optional()
+                .context("retain oauth email proof")?
+            } else {
                 diesel::delete(pending_email::table.filter(pending_email::id.eq(email_id)))
                     .returning(SelectEmail::as_select())
                     .get_result::<SelectEmail>(&mut txn)
                     .await
                     .optional()
                     .context("consume registration proof")?
-            else {
+            }) else {
                 return Err(ConsumeError::ProofGone);
             };
 
@@ -390,7 +410,8 @@ async fn handle_email_attempt(
     };
 
     // couldn't check this earlier
-    if let Some((_, backing_state)) = &opt_oauth_state
+    if !retain_oauth_link
+        && let Some((_, backing_state)) = &opt_oauth_state
         && !oauth_email_allowed(&mut db, &backing_state.client_id, &consumed.email).await?
     {
         return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
@@ -398,7 +419,9 @@ async fn handle_email_attempt(
 
     drop(db);
 
-    let oauth_backing_state = if let Some((oauth_state_id, _)) = opt_oauth_state {
+    let oauth_backing_state = if retain_oauth_link {
+        None
+    } else if let Some((oauth_state_id, _)) = opt_oauth_state {
         let Some(backing_state) = state.backing_oauth_states.remove(&oauth_state_id).await else {
             return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
         };
@@ -421,7 +444,7 @@ async fn handle_email_attempt(
         family_name: consumed.family_name.map(Arc::from),
         picture: None,
         locale: None,
-        scope: if let Some(backing_state) = &oauth_backing_state {
+        scope: if let Some((_, backing_state)) = &opt_oauth_state {
             backing_state.scope.clone()
         } else {
             Arc::from(GOOGLE_FREE_SCOPE)
@@ -443,7 +466,20 @@ async fn handle_email_attempt(
     let mut cookie = UuidInCookie::<SessionCookie>::make(&state, session_id);
     cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
     cookies = cookies.add(cookie);
-    cookies = cookies.remove(UuidInCookie::<PendingEmailId>::remove(&state));
+    if !retain_oauth_link {
+        cookies = cookies.remove(UuidInCookie::<PendingEmailId>::remove(&state));
+    }
+
+    if retain_oauth_link {
+        return Ok((
+            cookies,
+            message(
+                StatusCode::OK,
+                "email confirmed. reload the original tab to continue.",
+            ),
+        )
+            .into_response());
+    }
 
     if let Some(backing_state) = oauth_backing_state {
         let auth_code_id = uuid::Uuid::new_v4();
@@ -492,7 +528,7 @@ pub async fn post_otp(
     _: SameOrigin,
     email_id: UuidInCookie<PendingEmailId>,
     browser_id: UuidInCookie<BrowserId>,
-    mut cookies: PrivateCookieJar,
+    cookies: PrivateCookieJar,
     Form(body): Form<PostOtpForm>,
 ) -> crate::Result<Response> {
     handle_email_attempt(
@@ -506,23 +542,23 @@ pub async fn post_otp(
 }
 
 #[derive(Debug, Deserialize)]
-pub struct GetLinkQuery {
-    id: uuid::Uuid,
+pub struct PostLinkForm {
+    token: uuid::Uuid,
 }
 
 #[axum_macros::debug_handler]
-pub async fn get_link(
+pub async fn post_link(
     State(state): State<AppState>,
     _: SameOrigin,
-    Query(query): Query<GetLinkQuery>,
     email_id: UuidInCookie<PendingEmailId>,
     browser_id: UuidInCookie<BrowserId>,
-    mut cookies: PrivateCookieJar,
+    cookies: PrivateCookieJar,
+    Form(body): Form<PostLinkForm>,
 ) -> crate::Result<Response> {
     handle_email_attempt(
         &state,
         cookies,
-        EmailAttemptKind::Link { id: query.id },
+        EmailAttemptKind::Link { token: body.token },
         email_id,
         browser_id,
     )
@@ -533,5 +569,5 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(get_email))
         .route("/otp", post(post_otp))
-        .route("/link", get(get_link))
+        .route("/link", post(post_link))
 }

@@ -53,7 +53,7 @@ fn register_email_body(
         issuer: issuer.as_str(),
         otp,
         token_link: issuer
-            .join(&format!("/email/link?token={}", token.simple()))
+            .join(&format!("/link/email?token={}", token.simple()))
             .expect("this is clearly a valid path")
             .as_str(),
     }
