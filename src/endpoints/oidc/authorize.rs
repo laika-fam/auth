@@ -1,9 +1,9 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::db::schema::group_whitelist;
 use crate::endpoints::cookie::BrowserId;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
+use crate::endpoints::oidc;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::redirect_error;
 use crate::model::AuthCode;
@@ -17,138 +17,10 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
 use axum_extra::extract::PrivateCookieJar;
-use diesel::BoolExpressionMethods as _;
-use diesel::ExpressionMethods as _;
-use diesel::QueryDsl as _;
-use diesel_async::AsyncPgConnection;
-use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
-
-pub struct ClientDef {
-    pub redirect_uris: &'static [&'static str],
-    // empty means no whitelist
-    pub groups: &'static [&'static str],
-}
-
-// can this be stable someday
-const fn str_eq(left: &str, right: &str) -> bool {
-    let left = left.as_bytes();
-    let right = right.as_bytes();
-    if left.len() != right.len() {
-        return false;
-    }
-
-    let mut i = 0;
-    while i < left.len() {
-        if left[i] != right[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
-const fn groups_are_distinct(groups: &[&str]) -> bool {
-    let mut i = 0;
-    while i < groups.len() {
-        let mut j = i + 1;
-        while j < groups.len() {
-            if str_eq(groups[i], groups[j]) {
-                return false;
-            }
-            j += 1;
-        }
-        i += 1;
-    }
-    true
-}
-
-const fn distinct_groups(groups: &'static [&'static str]) -> &'static [&'static str] {
-    assert!(groups_are_distinct(groups), "groups must be distinct");
-    groups
-}
-
-// clients are mutually independent, for now
-pub static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
-    "https://open.spotify.com/track/1uB20TujpjHQZpFRxsbnI7" => ClientDef {
-        redirect_uris: &[
-            "https://paste.laggy.computer/api/auth/callback/laggy.computer",
-            "http://localhost:4321/api/auth/callback/laggy.computer",
-        ],
-        groups: distinct_groups(&["paste"]),
-    },
-    "https://open.spotify.com/track/12Be8mPRqoT9lk44WQv6uB" => ClientDef {
-        redirect_uris: &[
-            "https://files.laggy.computer/apps/user_oidc/code",
-        ],
-        groups: distinct_groups(&["nextcloud"]),
-    }
-};
-
-fn client_redirect_ok(client_id: &str, redirect_url: &str) -> bool {
-    CLIENTS
-        .get(client_id)
-        .is_some_and(|client| client.redirect_uris.contains(&redirect_url))
-}
-
-pub(in crate::endpoints) async fn oauth_email_allowed(
-    db: &mut AsyncPgConnection,
-    client_id: &str,
-    email: &str,
-) -> anyhow::Result<bool> {
-    let Some(client) = CLIENTS.get(client_id) else {
-        return Ok(false);
-    };
-    if client.groups.is_empty() {
-        return Ok(true);
-    }
-
-    let matched = group_whitelist::table
-        .filter(
-            group_whitelist::group_
-                .eq_any(client.groups)
-                .and(group_whitelist::email.eq(email)),
-        )
-        .count()
-        .get_result::<i64>(db)
-        .await
-        .context("check whitelist")?;
-
-    #[expect(
-        clippy::unwrap_used,
-        reason = "if you have this many groups you are insane"
-    )]
-    Ok(matched == i64::try_from(client.groups.len()).unwrap())
-}
-
-fn any_client_allows<G>(groups: &[G]) -> bool
-where
-    G: AsRef<str>,
-{
-    CLIENTS.values().any(|client| {
-        client
-            .groups
-            .iter()
-            .all(|needed| groups.iter().any(|group| group.as_ref() == *needed))
-    })
-}
-
-pub(in crate::endpoints) async fn standalone_email_allowed(
-    db: &mut AsyncPgConnection,
-    email: &str,
-) -> anyhow::Result<bool> {
-    let groups = group_whitelist::table
-        .select(group_whitelist::group_)
-        .filter(group_whitelist::email.eq(email))
-        .load::<String>(db)
-        .await
-        .context("check whitelist")?;
-
-    Ok(any_client_allows(&groups))
-}
 
 #[derive(Debug, Deserialize, Copy, Clone, Hash, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -181,7 +53,7 @@ pub(crate) async fn get(
     let redirect_uri = Arc::into_inner(query.redirect_uri)
         .context("redirect_uri is newly deserialized thus solely owned")?;
 
-    if !client_redirect_ok(&query.client_id, redirect_uri.as_str()) {
+    if !oidc::client_redirect_ok(&query.client_id, redirect_uri.as_str()) {
         return Ok((StatusCode::BAD_REQUEST, EXTREMELY_LOUD_INCORRECT_BUZZER).into_response());
     }
 
@@ -215,7 +87,7 @@ pub(crate) async fn get(
         // a session this client doesn't accept falls through to sign-in, so the user can switch
         && {
             let mut db = state.db_pool.get().await.context("acquire db")?;
-            oauth_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
+            oidc::oauth_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
         }
     {
         // TODO: check passkey_whitelist row exists, check verified

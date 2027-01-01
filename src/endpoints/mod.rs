@@ -4,7 +4,6 @@ pub(crate) mod email;
 pub(crate) mod login;
 pub(crate) mod logout;
 pub mod oidc;
-pub(crate) mod openid_config;
 
 use crate::AppState;
 use axum::extract::FromRequestParts;

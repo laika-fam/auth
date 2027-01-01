@@ -79,7 +79,7 @@ mod submit {
     use crate::endpoints::cookie::PendingEmailId;
     use crate::endpoints::cookie::SessionCookie;
     use crate::endpoints::cookie::UuidInCookie;
-    use crate::endpoints::oidc::authorize::oauth_email_allowed;
+    use crate::endpoints::oidc::oauth_email_allowed;
     use crate::endpoints::response::found_redirect;
     use crate::endpoints::response::message;
     use crate::model::AccountProvenance;
@@ -108,7 +108,7 @@ mod submit {
     use hmac::Mac as _;
     use serde::Deserialize;
     use sha2::Sha256;
-    use std::ops::Add as _;
+    use core::ops::Add as _;
     use std::sync::Arc;
 
     const MAX_OTP_ATTEMPTS: i64 = 5;
