@@ -17,15 +17,6 @@ pub(crate) mod openid_config;
 mod token;
 mod userinfo;
 
-pub(crate) fn router() -> Router<AppState> {
-    Router::new()
-        .route("/jwks.json", get(jwks::get))
-        .route("/authorize", get(authorize::get))
-        .route("/token", post(token::post))
-        .route("/userinfo", get(userinfo::get))
-        .route("/login/choice", get(userinfo::get))
-}
-
 pub(super) struct ClientDef {
     pub redirect_uris: &'static [&'static str],
     // empty means no whitelist
@@ -133,4 +124,12 @@ where
             .iter()
             .all(|needed| groups.iter().any(|group| group.as_ref() == *needed))
     })
+}
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/jwks.json", get(jwks::get))
+        .route("/authorize", get(authorize::get))
+        .route("/token", post(token::post))
+        .route("/userinfo", get(userinfo::get))
 }
