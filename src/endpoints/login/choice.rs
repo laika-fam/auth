@@ -51,7 +51,7 @@ mod email {
     use axum::response::IntoResponse;
 
     pub(super) async fn post() -> crate::Result<impl IntoResponse> {
-        core::future::ready(());
+        core::future::ready(()).await;
         Ok("todo")
     }
 }
