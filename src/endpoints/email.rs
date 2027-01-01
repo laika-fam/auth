@@ -263,11 +263,13 @@ async fn handle_email_attempt(
         None
     };
 
-    let retain_oauth_link = matches!(attempt_kind, EmailAttemptKind::Link { .. })
+    // all paths up to this point redirect the submitting page forward
+    // but a clicked link and oauth specifically needs to continue in the previously opened "waiting for email..." tab
+    // this is so that e.g. popups still play nicely
+    let continue_in_previous_tab = matches!(attempt_kind, EmailAttemptKind::Link { .. })
         && base.kind == PendingEmailKind::SignInOauth;
 
-    // OAuth OTP still spends the proof before this check. A retained link must not.
-    if retain_oauth_link
+    if continue_in_previous_tab
         && let Some((_, backing_state)) = &opt_oauth_state
         && !oauth_email_allowed(&mut db, &backing_state.client_id, &base.email).await?
     {
@@ -308,7 +310,7 @@ async fn handle_email_attempt(
 
     let consumed = match db
         .transaction(async |mut txn| {
-            let Some(selected) = (if retain_oauth_link {
+            let Some(selected) = (if continue_in_previous_tab {
                 diesel::update(
                     pending_email::table.filter(
                         pending_email::id
@@ -321,14 +323,14 @@ async fn handle_email_attempt(
                 .get_result::<SelectEmail>(&mut txn)
                 .await
                 .optional()
-                .context("retain oauth email proof")?
+                .context("retain oauth login proof")?
             } else {
                 diesel::delete(pending_email::table.filter(pending_email::id.eq(email_id)))
                     .returning(SelectEmail::as_select())
                     .get_result::<SelectEmail>(&mut txn)
                     .await
                     .optional()
-                    .context("consume registration proof")?
+                    .context("consume proof")?
             }) else {
                 return Err(ConsumeError::ProofGone);
             };
@@ -411,7 +413,7 @@ async fn handle_email_attempt(
     };
 
     // couldn't check this earlier
-    if !retain_oauth_link
+    if !continue_in_previous_tab
         && let Some((_, backing_state)) = &opt_oauth_state
         && !oauth_email_allowed(&mut db, &backing_state.client_id, &consumed.email).await?
     {
@@ -420,7 +422,7 @@ async fn handle_email_attempt(
 
     drop(db);
 
-    let oauth_backing_state = if retain_oauth_link {
+    let oauth_backing_state = if continue_in_previous_tab {
         None
     } else if let Some((oauth_state_id, _)) = opt_oauth_state {
         let Some(backing_state) = state.backing_oauth_states.remove(&oauth_state_id).await else {
@@ -467,16 +469,14 @@ async fn handle_email_attempt(
     let mut cookie = UuidInCookie::<SessionCookie>::make(&state, session_id);
     cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
     cookies = cookies.add(cookie);
-    if !retain_oauth_link {
+    if !continue_in_previous_tab {
         cookies = cookies.remove(UuidInCookie::<PendingEmailId>::remove(&state));
-    }
-
-    if retain_oauth_link {
+    } else {
         return Ok((
             cookies,
             message(
                 StatusCode::OK,
-                "email confirmed. reload the original tab to continue.",
+                "Success. Reload the original tab to continue signing in.",
             ),
         )
             .into_response());
