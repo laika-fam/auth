@@ -6,14 +6,18 @@ use crate::db::schema::pending_email;
 use crate::db::schema::user_;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::WithStatusCode as _;
+use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::cookie::BrowserId;
 use crate::endpoints::cookie::PendingEmailId;
+use crate::endpoints::cookie::PendingOauth;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use crate::model::AccountProvenance;
+use crate::model::AuthCode;
 use crate::model::Session;
+use crate::model::SimpleUuidBuf;
 use crate::model::UserId;
 use anyhow::Context as _;
 use axum::Form;
@@ -220,6 +224,24 @@ pub async fn post_otp(
         return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
     }
 
+    const OAUTH_EXPIRED: &str = "this oauth login expired; start again from the client";
+
+    let oauth_state_id = if base.kind == PendingEmailKind::SignInOauth {
+        let Some(oauth_state_id) = UuidInCookie::<PendingOauth>::from_jar(&state, &cookies).value
+        else {
+            return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
+        };
+        let Some(backing_state) = state.backing_oauth_states.get(&oauth_state_id).await else {
+            return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
+        };
+        if browser_id.value != Some(backing_state.browser_id) {
+            return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
+        }
+        Some(oauth_state_id)
+    } else {
+        None
+    };
+
     #[derive(Debug)]
     struct ConsumedEmail {
         email: String,
@@ -296,7 +318,9 @@ pub async fn post_otp(
                         user_id: UserId(user_id),
                     })
                 }
-                PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => {
+                PendingEmailKind::SignInStandalone
+                | PendingEmailKind::Manage
+                | PendingEmailKind::SignInOauth => {
                     // these could come from the email table, but suppose the user changed their name in the meantime
                     let Some((user_id, given_name, family_name)) = user_::table
                         .select((user_::id, user_::given_name, user_::family_name))
@@ -314,9 +338,6 @@ pub async fn post_otp(
                         family_name,
                         user_id: UserId(user_id),
                     })
-                }
-                PendingEmailKind::SignInOauth => {
-                    todo!("pull backing oauth state from cookie...?")
                 }
             }
         })
@@ -342,6 +363,102 @@ pub async fn post_otp(
             ));
         }
     };
+
+    if let Some(oauth_state_id) = oauth_state_id {
+        let user_exists = diesel::select(exists(
+            user_::table.filter(user_::id.eq(consumed.user_id.0)),
+        ))
+        .get_result::<bool>(&mut db)
+        .await
+        .context("recheck user")?;
+        if !user_exists {
+            return Ok(message(
+                StatusCode::BAD_REQUEST,
+                "there is no user account by this email (was it deleted?)",
+            ));
+        }
+
+        let still_whitelisted = diesel::select(exists(
+            passkey_whitelist::table.filter(passkey_whitelist::email.eq(&consumed.email)),
+        ))
+        .get_result::<bool>(&mut db)
+        .await
+        .context("recheck passkey whitelist")?;
+        if !still_whitelisted {
+            return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
+        }
+
+        let Some(backing_state) = state.backing_oauth_states.get(&oauth_state_id).await else {
+            return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
+        };
+        if browser_id.value != Some(backing_state.browser_id) {
+            return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
+        }
+
+        if !oauth_email_allowed(&mut db, &backing_state.client_id, &consumed.email).await? {
+            return Ok(message(StatusCode::FORBIDDEN, "you aren't allowed here"));
+        }
+        drop(db);
+
+        let Some(backing_state) = state.backing_oauth_states.remove(&oauth_state_id).await else {
+            return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
+        };
+
+        let session_id = uuid::Uuid::new_v4();
+        let session = Arc::new(Session {
+            user_id: consumed.user_id,
+            browser_id: base.browser_id,
+            email: Arc::from(consumed.email),
+            email_verified: true,
+            name: Arc::from(account_display_name(
+                &consumed.given_name,
+                consumed.family_name.as_deref(),
+            )),
+            given_name: Some(Arc::from(consumed.given_name)),
+            family_name: consumed.family_name.map(Arc::from),
+            picture: None,
+            locale: None,
+            scope: backing_state.scope.clone(),
+            google_access_token: None,
+            has_google_grant: false,
+            google_token_expiry: None,
+        });
+
+        // set last proof time
+
+        state.sessions.insert(session_id, session.clone()).await;
+
+        let mut cookie = UuidInCookie::<SessionCookie>::make(&state, session_id);
+        cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
+        cookies = cookies.add(cookie);
+        cookies = cookies.remove(UuidInCookie::<PendingEmailId>::remove(&state));
+        cookies = cookies.remove(UuidInCookie::<PendingOauth>::remove(&state));
+
+        let auth_code_id = uuid::Uuid::new_v4();
+        state
+            .auth_codes
+            .insert(
+                auth_code_id,
+                Arc::new(AuthCode {
+                    session,
+                    client_id: backing_state.client_id,
+                    redirect_uri: backing_state.redirect_uri.clone(),
+                    nonce: backing_state.nonce,
+                    code_challenge: backing_state.code_challenge,
+                }),
+            )
+            .await;
+
+        let mut redirect_url = (*backing_state.redirect_uri).clone();
+        {
+            let mut query_pairs = redirect_url.query_pairs_mut();
+            query_pairs.append_pair("code", SimpleUuidBuf::from(auth_code_id).as_ref());
+            if let Some(passed_state) = backing_state.state {
+                query_pairs.append_pair("state", &passed_state);
+            }
+        }
+        return Ok(found_redirect(String::from(redirect_url), Some(cookies)));
+    }
 
     let session_id = uuid::Uuid::new_v4();
     let session = Arc::new(Session {

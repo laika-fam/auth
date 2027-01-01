@@ -71,6 +71,10 @@ export default function WaitForEmail() {
               method="post"
               action="/email/otp"
               onSubmit={(event) => {
+                // fetch cannot read a cross-origin Location, so OAuth OTP uses a native POST
+                if (pendingEmail()?.kind === "sign-in-oauth") {
+                  return;
+                }
                 event.preventDefault();
                 void (async () => {
                   setPending(true);

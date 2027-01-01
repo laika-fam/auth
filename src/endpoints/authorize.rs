@@ -2,6 +2,7 @@ use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::schema::group_whitelist;
 use crate::endpoints::cookie::BrowserId;
+use crate::endpoints::cookie::PendingOauth;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::response::found_redirect;
@@ -264,7 +265,7 @@ pub(crate) async fn get(
         return Ok(found_redirect(String::from(ret), None));
     }
 
-    let (browser_id, cookies) = BrowserId::get_or_create(&state, cookies);
+    let (browser_id, mut cookies) = BrowserId::get_or_create(&state, cookies);
 
     let state_id = {
         let backing_state = BackingOauthState {
@@ -281,6 +282,8 @@ pub(crate) async fn get(
         state.backing_oauth_states.insert(id, backing_state).await;
         id
     };
+
+    cookies = cookies.add(UuidInCookie::<PendingOauth>::make(&state, state_id));
 
     Ok(found_redirect(
         format!("/oidc/choose?state={}", state_id.simple()),
