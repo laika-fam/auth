@@ -11,11 +11,7 @@ use crate::endpoints::account;
 use crate::endpoints::callback;
 use crate::endpoints::logout;
 use crate::endpoints::oidc;
-use crate::model::AccessToken;
-use crate::model::AuthCode;
-use crate::model::BackingOauthState;
 use crate::model::Jwks;
-use crate::model::Session;
 use crate::model::ToFromAws as _;
 use axum::Router;
 use axum::routing::get;
@@ -30,6 +26,8 @@ use diesel_async::pooled_connection::AsyncDieselConnectionManager;
 use diesel_async::pooled_connection::deadpool::Pool;
 use endpoints::email;
 use endpoints::oidc::openid_config;
+use rand::Rng as _;
+use rand::SeedableRng as _;
 use std::sync::Arc;
 
 const EXTREMELY_LOUD_INCORRECT_BUZZER: &str = "[\u{1d404}\u{1d417}\u{1d413}\u{1d411}\u{1d404}\u{1d40c}\u{1d404}\u{1d40b}\u{1d418} \u{1d40b}\u{1d40e}\u{1d414}\u{1d403} \u{1d408}\u{1d40d}\u{1d402}\u{1d40e}\u{1d411}\u{1d411}\u{1d404}\u{1d402}\u{1d413} \u{1d401}\u{1d414}\u{1d419}\u{1d419}\u{1d404}\u{1d411}]";
@@ -43,7 +41,6 @@ impl axum::extract::FromRef<AppState> for cookie::Key {
     }
 }
 
-type MokaKV<K, V> = moka::future::Cache<K, V>;
 type PooledAsyncPgConnection = diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
 
 struct AppStateInner {
@@ -51,24 +48,17 @@ struct AppStateInner {
     pub db_pool: Pool<AsyncPgConnection>,
     pub google_client_id: Box<str>,
     pub google_client_secret: Box<str>,
-    pub sessions: MokaKV<uuid::Uuid, Arc<Session>>,
     pub session_ttl: core::time::Duration,
 
     pub issuer: url::Url,
     pub keys: Jwks,
-    // as long as cookie referents live in memory, there is no reason to not vary this key
     pub cookie_signing_key: cookie::Key,
     pub backing_oauth_state_ttl: core::time::Duration,
-    pub backing_oauth_states: MokaKV<uuid::Uuid, BackingOauthState>,
-    pub auth_codes: MokaKV<uuid::Uuid, Arc<AuthCode>>,
-    pub access_tokens: MokaKV<uuid::Uuid, Arc<AccessToken>>,
+    pub auth_code_ttl: core::time::Duration,
     pub access_token_ttl: core::time::Duration,
     // refresh tokens in db
     pub refresh_token_ttl: core::time::Duration,
-
-    // value is the expected goog account id during the single re-consent round trip
-    pub standalone_goog_states: MokaKV<uuid::Uuid, Option<Arc<str>>>,
-    pub last_proof_time: MokaKV<(uuid::Uuid, uuid::Uuid), time::UtcDateTime>,
+    pub time_to_next_proof: core::time::Duration,
 
     pub cloudflare_account_id: uuid::Uuid,
     pub cloudflare_api_token: Box<str>,
@@ -86,6 +76,13 @@ where
         .unwrap_or_else(|_| panic!("need ${var}"))
         .parse()
         .unwrap_or_else(|_| panic!("malformed ${var}"))
+}
+
+fn cookie_signing_key_from_seed(seed: u64) -> cookie::Key {
+    let mut rng = rand::rngs::ChaCha20Rng::seed_from_u64(seed);
+    let mut key_bytes = [0_u8; 64];
+    rng.fill_bytes(&mut key_bytes);
+    cookie::Key::from(&key_bytes)
 }
 
 impl AppState {
@@ -115,6 +112,7 @@ impl AppState {
         let backing_oauth_state_ttl =
             core::time::Duration::from_secs(assert_var("BACKING_OAUTH_STATE_TTL"));
         let access_token_ttl = core::time::Duration::from_secs(assert_var("ACCESS_TOKEN_TTL"));
+        let cookie_signing_key_seed = assert_var::<u64>("COOKIE_SIGNING_KEY_SEED");
 
         Self(Arc::new(AppStateInner {
             http: reqwest::Client::new(),
@@ -126,11 +124,6 @@ impl AppState {
             },
             google_client_id: assert_var::<String>("GOOGLE_CLIENT_ID").into_boxed_str(),
             google_client_secret: assert_var::<String>("GOOGLE_CLIENT_SECRET").into_boxed_str(),
-            sessions: MokaKV::builder()
-                .max_capacity(10_000)
-                .initial_capacity(100)
-                .time_to_live(session_ttl)
-                .build(),
             session_ttl,
             issuer: {
                 let issuer = assert_var::<url::Url>("ISSUER");
@@ -138,37 +131,12 @@ impl AppState {
                 issuer
             },
             keys,
-            cookie_signing_key: cookie::Key::generate(),
+            cookie_signing_key: cookie_signing_key_from_seed(cookie_signing_key_seed),
             backing_oauth_state_ttl,
-            backing_oauth_states: MokaKV::builder()
-                .max_capacity(10_000)
-                .initial_capacity(100)
-                .time_to_live(backing_oauth_state_ttl)
-                .build(),
-            auth_codes: MokaKV::builder()
-                .max_capacity(10_000)
-                .initial_capacity(100)
-                .time_to_live(core::time::Duration::from_secs(assert_var("AUTH_CODE_TTL")))
-                .build(),
-            access_tokens: MokaKV::builder()
-                .max_capacity(10_000)
-                .initial_capacity(100)
-                .time_to_live(access_token_ttl)
-                .build(),
+            auth_code_ttl: core::time::Duration::from_secs(assert_var("AUTH_CODE_TTL")),
             access_token_ttl,
             refresh_token_ttl: core::time::Duration::from_secs(assert_var("REFRESH_TOKEN_TTL")),
-            standalone_goog_states: MokaKV::builder()
-                .max_capacity(10_000)
-                .initial_capacity(100)
-                .time_to_live(backing_oauth_state_ttl)
-                .build(),
-            last_proof_time: MokaKV::builder()
-                .max_capacity(10_000)
-                .initial_capacity(100)
-                .time_to_live(core::time::Duration::from_secs(assert_var(
-                    "TIME_TO_NEXT_PROOF",
-                )))
-                .build(),
+            time_to_next_proof: core::time::Duration::from_secs(assert_var("TIME_TO_NEXT_PROOF")),
             cloudflare_account_id: assert_var("CLOUDFLARE_ACCOUNT_ID"),
             cloudflare_api_token: assert_var::<String>("CLOUDFLARE_API_TOKEN").into_boxed_str(),
             email_from_address: assert_var::<String>("EMAIL_FROM_ADDRESS").into_boxed_str(),

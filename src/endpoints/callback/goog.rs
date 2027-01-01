@@ -324,7 +324,15 @@ async fn start_session(
             got_tokens_at.add(time::Duration::new(tokens.expires_in.cast_signed(), 0)),
         ),
     });
-    state.sessions.insert(session_id, session.clone()).await;
+    let session_result = async {
+        let mut db = state.db_pool.get().await.context("db down?")?;
+        crate::db::insert_session(&mut db, session_id, &session, state.session_ttl).await?;
+        anyhow::Ok(())
+    }
+    .await;
+    if let Err(e) = session_result {
+        return (Err(e), cookies);
+    }
 
     let mut cookie = UuidInCookie::<SessionCookie>::make(state, session_id);
     cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
@@ -356,21 +364,25 @@ enum CallbackFlow {
 }
 
 impl CallbackFlow {
-    async fn peek(state: &AppState, id: &uuid::Uuid) -> Option<Self> {
-        if let Some(reconsent_for) = state.standalone_goog_states.get(id).await {
-            return Some(Self::Standalone { reconsent_for });
+    async fn peek(state: &AppState, id: &uuid::Uuid) -> anyhow::Result<Option<Self>> {
+        let mut db = state.db_pool.get().await.context("db down?")?;
+        if let Some(reconsent_for) = crate::db::get_standalone_goog_state(&mut db, *id).await? {
+            return Ok(Some(Self::Standalone { reconsent_for }));
         }
-        state.backing_oauth_states.get(id).await.map(Self::Oauth)
+        Ok(crate::db::get_backing_oauth_state(&mut db, *id)
+            .await?
+            .map(Self::Oauth))
     }
 
-    async fn consume(&self, state: &AppState, id: &uuid::Uuid) -> Option<Self> {
+    async fn consume(&self, state: &AppState, id: &uuid::Uuid) -> anyhow::Result<Option<Self>> {
+        let mut db = state.db_pool.get().await.context("db down?")?;
         match self {
-            Self::Standalone { .. } => state
-                .standalone_goog_states
-                .remove(id)
-                .await
-                .map(|reconsent_for| Self::Standalone { reconsent_for }),
-            Self::Oauth(_) => state.backing_oauth_states.remove(id).await.map(Self::Oauth),
+            Self::Standalone { .. } => Ok(crate::db::take_standalone_goog_state(&mut db, *id)
+                .await?
+                .map(|reconsent_for| Self::Standalone { reconsent_for })),
+            Self::Oauth(_) => Ok(crate::db::take_backing_oauth_state(&mut db, *id)
+                .await?
+                .map(Self::Oauth)),
         }
     }
 
@@ -462,7 +474,9 @@ async fn finish_callback(
             if standalone && !took {
                 return Ok(invalid_state(cookies));
             }
-            flow.consume(state, &query_state).await;
+            flow.consume(state, &query_state)
+                .await
+                .map_err(|e| (e, Box::new(cookies.clone())))?;
             return Ok(flow.reject(
                 &error,
                 error_description.as_deref(),
@@ -485,7 +499,12 @@ async fn finish_callback(
             return Ok(invalid_state(cookies));
         }
         // the cookie is gone now, so this attempt is spent either way
-        if flow.consume(state, &query_state).await.is_none() {
+        if flow
+            .consume(state, &query_state)
+            .await
+            .map_err(|e| (e, Box::new(cookies.clone())))?
+            .is_none()
+        {
             return Ok(invalid_state(cookies));
         }
         // have to move this back out
@@ -527,7 +546,13 @@ async fn finish_callback(
 
     // don't reorder this earlier; make sure google agrees this is valid
     // before we destroy our own data
-    if !standalone && flow.consume(state, &query_state).await.is_none() {
+    if !standalone
+        && flow
+            .consume(state, &query_state)
+            .await
+            .map_err(|e| (e, Box::new(cookies.clone())))?
+            .is_none()
+    {
         return Ok(invalid_state(cookies));
     }
 
@@ -616,25 +641,42 @@ async fn finish_callback(
         }
         let retry_id = uuid::Uuid::new_v4();
         let url = goog_authorize_url(state, retry_id, Some(&userinfo.id));
+        let mut db = match state.db_pool.get().await.context("db down?") {
+            Ok(d) => d,
+            Err(e) => return Err((e, Box::new(cookies))),
+        };
         match flow {
             CallbackFlow::Standalone { .. } => {
-                state
-                    .standalone_goog_states
-                    .insert(retry_id, Some(userinfo.id))
-                    .await;
+                if let Err(e) = crate::db::insert_standalone_goog_state(
+                    &mut db,
+                    retry_id,
+                    Some(&userinfo.id),
+                    state.backing_oauth_state_ttl,
+                )
+                .await
+                {
+                    return Err((e, Box::new(cookies)));
+                }
                 cookies = cookies.add(UuidInCookie::<GoogState>::make(state, retry_id));
             }
             CallbackFlow::Oauth(mut backing_state) => {
                 backing_state.reconsent_for = Some(userinfo.id);
                 let browser_id = backing_state.browser_id;
-                state
-                    .backing_oauth_states
-                    .insert(retry_id, backing_state)
-                    .await;
+                if let Err(e) = crate::db::insert_backing_oauth_state(
+                    &mut db,
+                    retry_id,
+                    &backing_state,
+                    state.backing_oauth_state_ttl,
+                )
+                .await
+                {
+                    return Err((e, Box::new(cookies)));
+                }
                 // you get more ttl
                 cookies = cookies.add(UuidInCookie::<BrowserId>::make(state, browser_id));
             }
         }
+        drop(db);
         return Ok(found_redirect(String::from(url), Some(cookies)));
     }
 
@@ -662,19 +704,27 @@ async fn finish_callback(
     };
 
     let auth_code_id = uuid::Uuid::new_v4();
-    state
-        .auth_codes
-        .insert(
-            auth_code_id,
-            Arc::new(AuthCode {
-                session,
-                client_id: backing_state.client_id,
-                redirect_uri: backing_state.redirect_uri.clone(),
-                nonce: backing_state.nonce,
-                code_challenge: backing_state.code_challenge,
-            }),
-        )
-        .await;
+    let mut db = match state.db_pool.get().await.context("db down?") {
+        Ok(d) => d,
+        Err(e) => return Err((e, Box::new(cookies))),
+    };
+    if let Err(e) = crate::db::insert_auth_code(
+        &mut db,
+        auth_code_id,
+        &AuthCode {
+            session,
+            client_id: backing_state.client_id,
+            redirect_uri: backing_state.redirect_uri.clone(),
+            nonce: backing_state.nonce,
+            code_challenge: backing_state.code_challenge,
+        },
+        state.auth_code_ttl,
+    )
+    .await
+    {
+        return Err((e, Box::new(cookies)));
+    }
+    drop(db);
 
     let mut redirect_url = (*backing_state.redirect_uri).clone();
     {
@@ -698,7 +748,17 @@ pub(super) async fn get(
         GoogResponse::Error { state, .. } => *state,
     };
     let flow = match &query_state {
-        Some(id) => CallbackFlow::peek(&state, id).await,
+        Some(id) => match CallbackFlow::peek(&state, id).await {
+            Ok(flow) => flow,
+            Err(err) => {
+                eprintln!("goog callback error: {err:#}");
+                return redirect_error_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "goog sign-in failed",
+                    cookies,
+                );
+            }
+        },
         None => None,
     };
 

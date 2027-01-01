@@ -5,7 +5,7 @@ use crate::db::schema::refresh_token;
 use crate::endpoints::NOT_WHITELISTED;
 use crate::endpoints::callback::goog::fetch_userinfo;
 use crate::endpoints::callback::goog::refresh_stored_grant;
-use crate::endpoints::oidc::CLIENTS;
+use crate::endpoints::oidc::get_client_groups;
 use crate::endpoints::oidc::oauth_email_allowed;
 use crate::endpoints::response::token_error;
 use crate::model::AccessToken;
@@ -51,10 +51,6 @@ pub(crate) enum TokenExchangeBody {
         refresh_token: uuid::Uuid,
         client_id: Option<Box<str>>,
     },
-}
-
-fn get_client_groups(client_id: &str) -> &'static [&'static str] {
-    CLIENTS.get(client_id).map_or(&[], |client| client.groups)
 }
 
 #[derive(Debug, Serialize)]
@@ -177,13 +173,31 @@ pub(crate) async fn post(
             client_id,
             code_verifier,
         } => {
-            let Some(auth_code) = state.auth_codes.remove(&code).await else {
+            let Ok(mut db) = state.db_pool.get().await else {
                 return token_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_grant",
-                    "authorization code is invalid or expired",
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "server_error",
+                    "db down?",
                 );
             };
+            let auth_code = match crate::db::take_auth_code(&mut db, code).await {
+                Ok(Some(auth_code)) => auth_code,
+                Ok(None) => {
+                    return token_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_grant",
+                        "authorization code is invalid or expired",
+                    );
+                }
+                Err(_) => {
+                    return token_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        "could not redeem authorization code",
+                    );
+                }
+            };
+            drop(db);
 
             if client_id.is_some_and(|i| *auth_code.client_id != *i)
                 || redirect_uri != *auth_code.redirect_uri
@@ -197,7 +211,6 @@ pub(crate) async fn post(
                 );
             }
 
-            let auth_code = Arc::unwrap_or_clone(auth_code);
             let groups = get_client_groups(&auth_code.client_id);
             let access_token_id = uuid::Uuid::new_v4();
             let access_token_str = crate::model::SimpleUuidBuf::from(access_token_id);
@@ -227,11 +240,19 @@ pub(crate) async fn post(
                 Err(response) => return response,
             };
 
-            state
-                .access_tokens
-                .insert(
+            let refresh_token_id = {
+                let Ok(mut db) = state.db_pool.get().await else {
+                    return token_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        "db down?",
+                    );
+                };
+
+                if crate::db::insert_access_token(
+                    &mut db,
                     access_token_id,
-                    Arc::new(AccessToken {
+                    &AccessToken {
                         user_id: auth_code.session.user_id,
                         email: auth_code.session.email.clone(),
                         email_verified: auth_code.session.email_verified,
@@ -243,18 +264,18 @@ pub(crate) async fn post(
                         groups,
                         scope: auth_code.session.scope.clone(),
                         exp: access_token_expires_at,
-                    }),
+                    },
+                    &auth_code.client_id,
                 )
-                .await;
-
-            let refresh_token_id = {
-                let Ok(mut db) = state.db_pool.get().await else {
+                .await
+                .is_err()
+                {
                     return token_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "server_error",
-                        "db down?",
+                        "could not store access token",
                     );
-                };
+                }
 
                 #[derive(Debug, Insertable)]
                 #[diesel(table_name = refresh_token)]
@@ -563,25 +584,42 @@ pub(crate) async fn post(
                 Err(response) => return response,
             };
 
-            state
-                .access_tokens
-                .insert(
+            {
+                let Ok(mut db) = state.db_pool.get().await else {
+                    return token_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        "db down?",
+                    );
+                };
+                if crate::db::insert_access_token(
+                    &mut db,
                     new_access_token_id,
-                    Arc::new(AccessToken {
+                    &AccessToken {
                         user_id: UserId(refresh_token_stored.user_id),
-                        email: Arc::from(refresh_token_stored.email),
+                        email: Arc::from(refresh_token_stored.email.clone()),
                         email_verified,
-                        name: Arc::from(refresh_token_stored.name),
-                        given_name: given_name.map(Arc::from),
-                        family_name: family_name.map(Arc::from),
-                        picture: refresh_token_stored.picture.map(Arc::from),
-                        locale: locale.map(Arc::from),
+                        name: Arc::from(refresh_token_stored.name.clone()),
+                        given_name: given_name.clone().map(Arc::from),
+                        family_name: family_name.clone().map(Arc::from),
+                        picture: refresh_token_stored.picture.clone().map(Arc::from),
+                        locale: locale.clone().map(Arc::from),
                         groups,
                         scope: Arc::from(refresh_token_stored.scope.clone()),
                         exp: access_token_expires_at,
-                    }),
+                    },
+                    &refresh_token_stored.client_id,
                 )
-                .await;
+                .await
+                .is_err()
+                {
+                    return token_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "server_error",
+                        "could not store access token",
+                    );
+                }
+            }
 
             let mut response = Json(CodeGrant {
                 token_type: "Bearer",

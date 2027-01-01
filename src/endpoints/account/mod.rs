@@ -10,6 +10,7 @@ use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
+use anyhow::Context as _;
 use axum::Router;
 use axum::extract::State;
 use axum::http::HeaderValue;
@@ -31,7 +32,8 @@ async fn get_session(State(state): State<AppState>, sess: UuidInCookie<SessionCo
     }
 
     if let Some(sess_id) = sess.value
-        && let Some(session) = state.sessions.get(&sess_id).await
+        && let Ok(mut db) = state.db_pool.get().await
+        && let Ok(Some(session)) = crate::db::get_session(&mut db, sess_id).await
     {
         let mut response = axum::Json(SessionInfo {
             name: session.name.clone(),
@@ -56,7 +58,10 @@ async fn signin_goog(
 ) -> crate::Result<Response> {
     let state_id = uuid::Uuid::new_v4();
     let url = goog_authorize_url(&state, state_id, None);
-    state.standalone_goog_states.insert(state_id, None).await;
+    let mut db = state.db_pool.get().await.context("db down?")?;
+    crate::db::insert_standalone_goog_state(&mut db, state_id, None, state.backing_oauth_state_ttl)
+        .await?;
+    drop(db);
 
     cookies = cookies.add(UuidInCookie::<GoogState>::make(&state, state_id));
     let mut response = found_redirect(String::from(url), Some(cookies));

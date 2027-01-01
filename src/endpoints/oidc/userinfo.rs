@@ -35,16 +35,27 @@ pub(crate) async fn get(
         return invalid_token();
     };
 
-    let Some(access_token_stored) = state.access_tokens.get(&bearer_uuid).await else {
+    let Ok(mut db) = state.db_pool.get().await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+
+    let Ok(stored) = crate::db::get_access_token(&mut db, bearer_uuid).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let Some(mut stored) = stored else {
         return invalid_token();
     };
 
-    if access_token_stored.exp < time::UtcDateTime::now() {
+    if stored.token.exp < time::UtcDateTime::now() {
         // this is probably a very short span of time
         // but kill the key anyway
-        state.access_tokens.invalidate(&bearer_uuid).await;
+        let _ = crate::db::delete_access_token(&mut db, bearer_uuid).await;
         return invalid_token();
     }
+    drop(db);
+
+    stored.token.groups = crate::endpoints::oidc::get_client_groups(&stored.client_id);
+    let access_token_stored = stored.token;
 
     #[derive(Debug, Serialize)]
     struct UserinfoResponse<'o> {

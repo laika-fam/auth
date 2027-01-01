@@ -85,7 +85,7 @@ pub(crate) async fn get(
     let mut db = state.db_pool.get().await.context("db down?")?;
 
     if let Some(sess_id) = sess.value
-        && let Some(sess_state) = state.sessions.get(&sess_id).await
+        && let Some(sess_state) = crate::db::get_session(&mut db, sess_id).await?
         && query.prompt != Some(PromptType::Consent)
         && {
             let session_scopes = sess_state.scope.split(' ').collect::<HashSet<&str>>();
@@ -100,26 +100,25 @@ pub(crate) async fn get(
             .get_result::<bool>(&mut db)
             .await?)
     {
-        drop(db);
-
         let auth_code = uuid::Uuid::new_v4();
 
-        state
-            .auth_codes
-            .insert(
-                auth_code,
-                Arc::new(AuthCode {
-                    session: Arc::new(Session {
-                        scope: query.scope,
-                        ..(*sess_state).clone()
-                    }),
-                    client_id: query.client_id.clone(),
-                    redirect_uri: Arc::new(redirect_uri.clone()),
-                    nonce: query.nonce.clone(),
-                    code_challenge: query.code_challenge.clone(),
+        crate::db::insert_auth_code(
+            &mut db,
+            auth_code,
+            &AuthCode {
+                session: Arc::new(Session {
+                    scope: query.scope,
+                    ..sess_state
                 }),
-            )
-            .await;
+                client_id: query.client_id.clone(),
+                redirect_uri: Arc::new(redirect_uri.clone()),
+                nonce: query.nonce.clone(),
+                code_challenge: query.code_challenge.clone(),
+            },
+            state.auth_code_ttl,
+        )
+        .await?;
+        drop(db);
 
         let mut ret = redirect_uri;
         {
@@ -133,9 +132,8 @@ pub(crate) async fn get(
         return Ok(found_redirect(String::from(ret), None));
     }
 
-    drop(db);
-
     if query.prompt == Some(PromptType::None) {
+        drop(db);
         let mut ret = redirect_uri;
         {
             let mut query_pairs = ret.query_pairs_mut();
@@ -162,7 +160,13 @@ pub(crate) async fn get(
             reconsent_for: None,
         };
         let id = uuid::Uuid::new_v4();
-        state.backing_oauth_states.insert(id, backing_state).await;
+        crate::db::insert_backing_oauth_state(
+            &mut db,
+            id,
+            &backing_state,
+            state.backing_oauth_state_ttl,
+        )
+        .await?;
         id
     };
 

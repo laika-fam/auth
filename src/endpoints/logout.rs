@@ -15,8 +15,10 @@ pub(crate) async fn post(
     sess: UuidInCookie<SessionCookie>,
     mut cookies: PrivateCookieJar,
 ) -> impl IntoResponse {
-    if let Some(sess_id) = sess.value {
-        state.sessions.invalidate(&sess_id).await;
+    if let Some(sess_id) = sess.value
+        && let Ok(mut db) = state.db_pool.get().await
+    {
+        let _ = crate::db::delete_session(&mut db, sess_id).await;
     }
 
     cookies = cookies.remove(UuidInCookie::<SessionCookie>::remove(&state));

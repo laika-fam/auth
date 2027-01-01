@@ -542,7 +542,9 @@ mod submit {
             let Some(oauth_state_id) = base.backing_oauth_state_id else {
                 return Ok(message(StatusCode::BAD_REQUEST, "where'd your state go?"));
             };
-            let Some(backing_state) = state.backing_oauth_states.get(&oauth_state_id).await else {
+            let Some(backing_state) =
+                crate::db::get_backing_oauth_state(&mut db, oauth_state_id).await?
+            else {
                 return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
             };
             if browser_id.value != Some(backing_state.browser_id) {
@@ -705,12 +707,11 @@ mod submit {
             return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
         }
 
-        drop(db);
-
         let oauth_backing_state = if continue_in_previous_tab {
             None
         } else if let Some((oauth_state_id, _)) = opt_oauth_state {
-            let Some(backing_state) = state.backing_oauth_states.remove(&oauth_state_id).await
+            let Some(backing_state) =
+                crate::db::take_backing_oauth_state(&mut db, oauth_state_id).await?
             else {
                 return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
             };
@@ -743,14 +744,16 @@ mod submit {
             google_token_expiry: None,
         });
 
-        state
-            .last_proof_time
-            .insert(
-                (consumed.user_id.0, base.browser_id),
-                time::UtcDateTime::now(),
-            )
-            .await;
-        state.sessions.insert(session_id, session.clone()).await;
+        crate::db::insert_last_proof_time(
+            &mut db,
+            consumed.user_id.0,
+            base.browser_id,
+            time::UtcDateTime::now(),
+            state.time_to_next_proof,
+        )
+        .await?;
+        crate::db::insert_session(&mut db, session_id, &session, state.session_ttl).await?;
+        drop(db);
 
         let mut cookie = UuidInCookie::<SessionCookie>::make(state, session_id);
         cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
@@ -770,19 +773,21 @@ mod submit {
 
         if let Some(backing_state) = oauth_backing_state {
             let auth_code_id = uuid::Uuid::new_v4();
-            state
-                .auth_codes
-                .insert(
-                    auth_code_id,
-                    Arc::new(AuthCode {
-                        session,
-                        client_id: backing_state.client_id,
-                        redirect_uri: backing_state.redirect_uri.clone(),
-                        nonce: backing_state.nonce,
-                        code_challenge: backing_state.code_challenge,
-                    }),
-                )
-                .await;
+            let mut db = state.db_pool.get().await.context("db down?")?;
+            crate::db::insert_auth_code(
+                &mut db,
+                auth_code_id,
+                &AuthCode {
+                    session,
+                    client_id: backing_state.client_id,
+                    redirect_uri: backing_state.redirect_uri.clone(),
+                    nonce: backing_state.nonce,
+                    code_challenge: backing_state.code_challenge,
+                },
+                state.auth_code_ttl,
+            )
+            .await?;
+            drop(db);
 
             let mut redirect_url = (*backing_state.redirect_uri).clone();
             {

@@ -79,6 +79,10 @@ pub(super) static CLIENTS: phf::Map<&'static str, ClientDef> = phf::phf_map! {
     }
 };
 
+pub(crate) fn get_client_groups(client_id: &str) -> &'static [&'static str] {
+    CLIENTS.get(client_id).map_or(&[], |client| client.groups)
+}
+
 fn client_redirect_ok(client_id: &str, redirect_url: &str) -> bool {
     CLIENTS
         .get(client_id)

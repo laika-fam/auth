@@ -33,7 +33,15 @@ mod goog {
         if !same_origin(&headers, &state.issuer) {
             return (StatusCode::FORBIDDEN, "csrf").into_response();
         }
-        if let Some(backing_state) = state.backing_oauth_states.get(&form.state).await
+        let Ok(mut db) = state.db_pool.get().await else {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "db down?").into_response();
+        };
+        let Ok(backing_state) = crate::db::get_backing_oauth_state(&mut db, form.state).await
+        else {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "db down?").into_response();
+        };
+        drop(db);
+        if let Some(backing_state) = backing_state
             && backing_state.reconsent_for.is_none()
             && UuidInCookie::<BrowserId>::from_jar(&state, &cookies).value
                 == Some(backing_state.browser_id)
@@ -92,7 +100,9 @@ mod email {
             return Ok(message(StatusCode::FORBIDDEN, "csrf"));
         }
 
-        let Some(backing_state) = state.backing_oauth_states.get(&form.state).await else {
+        let mut db = state.db_pool.get().await.context("db down?")?;
+        let Some(backing_state) = crate::db::get_backing_oauth_state(&mut db, form.state).await?
+        else {
             return Ok(message(StatusCode::BAD_REQUEST, UNKNOWN_STATE));
         };
         if backing_state.reconsent_for.is_some()
@@ -103,7 +113,6 @@ mod email {
         }
 
         let email_trimmed = form.email.trim();
-        let mut db = state.db_pool.get().await.context("db down?")?;
 
         let Some((given_name, family_name)) = user_::table
             .select((user_::given_name, user_::family_name))

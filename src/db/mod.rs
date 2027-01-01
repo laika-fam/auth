@@ -1,5 +1,23 @@
+mod ephemeral;
+
 #[expect(unnameable_types, reason = "leave diesel codegen alone")]
 pub mod schema;
+
+pub(crate) use ephemeral::delete_access_token;
+pub(crate) use ephemeral::delete_session;
+pub(crate) use ephemeral::get_access_token;
+pub(crate) use ephemeral::get_backing_oauth_state;
+pub(crate) use ephemeral::get_session;
+pub(crate) use ephemeral::get_standalone_goog_state;
+pub(crate) use ephemeral::insert_access_token;
+pub(crate) use ephemeral::insert_auth_code;
+pub(crate) use ephemeral::insert_backing_oauth_state;
+pub(crate) use ephemeral::insert_last_proof_time;
+pub(crate) use ephemeral::insert_session;
+pub(crate) use ephemeral::insert_standalone_goog_state;
+pub(crate) use ephemeral::take_auth_code;
+pub(crate) use ephemeral::take_backing_oauth_state;
+pub(crate) use ephemeral::take_standalone_goog_state;
 
 use diesel::sql_types::Nullable;
 use diesel::sql_types::Varchar;
