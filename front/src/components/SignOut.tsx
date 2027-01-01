@@ -1,11 +1,6 @@
 import { createSignal, onSettled, Show } from "solid-js";
 
-import {
-  type AccountSession,
-  currentSession,
-  postForm,
-  reloadOnRestore,
-} from "../scripts/account";
+import { type AccountSession, currentSession, postForm, reloadOnRestore } from "../scripts/account";
 import Status, { errorStatus, progressStatus, type StatusMessage } from "./Status";
 
 export default function SignOut() {
