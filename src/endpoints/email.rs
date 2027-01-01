@@ -269,13 +269,6 @@ async fn handle_email_attempt(
     let continue_in_previous_tab = matches!(attempt_kind, EmailAttemptKind::Link { .. })
         && base.kind == PendingEmailKind::SignInOauth;
 
-    if continue_in_previous_tab
-        && let Some((_, backing_state)) = &opt_oauth_state
-        && !oauth_email_allowed(&mut db, &backing_state.client_id, &base.email).await?
-    {
-        return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
-    }
-
     #[derive(Debug)]
     struct ConsumedEmail {
         email: String,
