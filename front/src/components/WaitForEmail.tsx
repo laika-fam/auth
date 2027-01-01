@@ -107,7 +107,7 @@ export default function WaitForEmail() {
                   value={otp()}
                   onInput={(event) => setOtp(event.currentTarget.value)}
                 />
-              </label>
+              </label>{" "}
               <button type="submit" disabled={pending()}>
                 continue
               </button>
