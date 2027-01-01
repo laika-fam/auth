@@ -179,6 +179,7 @@ pub async fn post_otp(
     }
 
     if base.successfully_consumed {
+        delete_pending_email(&mut db, email_id).await?;
         return Ok(message(
             StatusCode::CONFLICT,
             "someone has already consumed this email",
@@ -190,24 +191,12 @@ pub async fn post_otp(
     mac.update(body.otp.as_bytes());
 
     let Ok(()) = mac.verify_slice(&expected_otp_hash) else {
-        let attempt_no = diesel::update(pending_email::table)
+        let _ = diesel::update(pending_email::table)
             .set(pending_email::attempt_no.eq(pending_email::attempt_no.add(1)))
             .filter(pending_email::id.eq(email_id))
             .returning(pending_email::attempt_no)
             .get_result::<i64>(&mut db)
-            .await
-            .optional()
-            .context("record wrong otp attempt")?
-            .context("you have no valid pending email")
-            .with_status_code(StatusCode::UNAUTHORIZED)?;
-
-        if attempt_no >= MAX_OTP_ATTEMPTS {
-            delete_pending_email(&mut db, email_id).await?;
-            return Ok(message(
-                StatusCode::FORBIDDEN,
-                "too many wrong answers; request another email",
-            ));
-        }
+            .await;
 
         return Ok(message(
             StatusCode::FORBIDDEN,
