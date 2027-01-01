@@ -47,6 +47,17 @@ mod goog {
     }
 }
 
+mod email {
+    use axum::response::IntoResponse;
+
+    pub(super) async fn post() -> crate::Result<impl IntoResponse> {
+        let _ = core::future::ready(());
+        Ok("todo")
+    }
+}
+
 pub(crate) fn router() -> Router<AppState> {
-    Router::new().route("/goog", post(goog::post))
+    Router::new()
+        .route("/goog", post(goog::post))
+        .route("/email", post(email::post))
 }
