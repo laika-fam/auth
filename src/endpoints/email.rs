@@ -12,7 +12,6 @@ use crate::endpoints::cookie::BrowserId;
 use crate::endpoints::cookie::PendingEmailId;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
-use crate::endpoints::email;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use crate::model::AccountProvenance;
