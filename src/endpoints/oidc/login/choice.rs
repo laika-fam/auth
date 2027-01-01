@@ -59,7 +59,7 @@ mod email {
     use serde::Deserialize;
 
     #[derive(Debug, Deserialize)]
-    struct PostEmailForm {
+    pub(super) struct PostEmailForm {
         email: String,
     }
 
