@@ -91,6 +91,12 @@ pub(super) mod generate {
     use serde::Serialize;
     use sha2::Sha256;
 
+    fn proof_link(issuer: &url::Url, token: uuid::Uuid) -> anyhow::Result<url::Url> {
+        issuer
+            .join(&format!("/email/link?token={}", token.simple()))
+            .context("email proof link")
+    }
+
     fn register_email_body(
         issuer: &url::Url,
         given_name: &str,
@@ -106,15 +112,38 @@ pub(super) mod generate {
             token_link: &'o str,
         }
 
-        #[expect(clippy::expect_used, reason = "valid by inspection")]
+        let token_link = proof_link(issuer, token)?;
         RegisterTemplate {
             given_name,
             issuer: issuer.as_str(),
             otp,
-            token_link: issuer
-                .join(&format!("/email/link?token={}", token.simple()))
-                .expect("this is clearly a valid path")
-                .as_str(),
+            token_link: token_link.as_str(),
+        }
+        .render()
+        .context("create email text")
+    }
+
+    fn sign_in_email_body(
+        issuer: &url::Url,
+        given_name: &str,
+        otp: &str,
+        token: uuid::Uuid,
+    ) -> anyhow::Result<String> {
+        #[derive(askama::Template)]
+        #[template(path = "sign_in.html")]
+        struct SignInTemplate<'o> {
+            given_name: &'o str,
+            issuer: &'o str,
+            otp: &'o str,
+            token_link: &'o str,
+        }
+
+        let token_link = proof_link(issuer, token)?;
+        SignInTemplate {
+            given_name,
+            issuer: issuer.as_str(),
+            otp,
+            token_link: token_link.as_str(),
         }
         .render()
         .context("create email text")
@@ -128,10 +157,18 @@ pub(super) mod generate {
         email_trimmed: &str,
         given_name: &str,
         family_name: Option<&str>,
+        backing_oauth_state_id: Option<uuid::Uuid>,
         redirect_to: &'static str,
     ) -> crate::Result<Response> {
-        if email_kind != PendingEmailKind::Register {
-            todo!()
+        match email_kind {
+            PendingEmailKind::Register if backing_oauth_state_id.is_none() => {}
+            PendingEmailKind::SignInOauth if backing_oauth_state_id.is_some() => {}
+            PendingEmailKind::Register | PendingEmailKind::SignInOauth => {
+                return Err(
+                    anyhow::anyhow!("email proof kind does not match its oauth binding").into(),
+                );
+            }
+            PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => todo!(),
         }
 
         if email_trimmed.len() > 90 {
@@ -148,6 +185,7 @@ pub(super) mod generate {
             email: &'o str,
             browser_id: uuid::Uuid,
             kind: PendingEmailKind,
+            backing_oauth_state_id: Option<uuid::Uuid>,
             given_name: &'o str,
             family_name: Option<&'o str>,
             otp_hash: &'o [u8],
@@ -160,6 +198,7 @@ pub(super) mod generate {
                 email: &'o str,
                 browser_id: uuid::Uuid,
                 kind: PendingEmailKind,
+                backing_oauth_state_id: Option<uuid::Uuid>,
                 given_name: &'o str,
                 family_name: Option<&'o str>,
                 otp_hash: &'o [u8],
@@ -168,6 +207,7 @@ pub(super) mod generate {
                     email,
                     browser_id,
                     kind,
+                    backing_oauth_state_id,
                     given_name,
                     family_name,
                     otp_hash,
@@ -221,7 +261,8 @@ pub(super) mod generate {
                         state,
                         email_trimmed,
                         browser_id,
-                        PendingEmailKind::Register,
+                        email_kind,
+                        backing_oauth_state_id,
                         given_name,
                         family_name,
                         otp_hash.as_ref(),
@@ -238,6 +279,32 @@ pub(super) mod generate {
                     html: &'s str,
                 }
 
+                let html = match email_kind {
+                    PendingEmailKind::Register => {
+                        register_email_body(&state.issuer, given_name, &otp, email_token)?
+                    }
+                    PendingEmailKind::SignInOauth => {
+                        sign_in_email_body(&state.issuer, given_name, &otp, email_token)?
+                    }
+                    PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => {
+                        unreachable!("unsupported email kinds return before send")
+                    }
+                };
+                let subject = format!(
+                    "{}: {}",
+                    {
+                        #[expect(clippy::unwrap_used, reason = "verified at setup")]
+                        state.issuer.host_str().unwrap()
+                    },
+                    match email_kind {
+                        PendingEmailKind::Register => "Verify your email",
+                        PendingEmailKind::SignInOauth => "Sign in",
+                        PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => {
+                            unreachable!("unsupported email kinds return before send")
+                        }
+                    }
+                );
+
                 state
                     .http
                     .post(format!(
@@ -248,11 +315,8 @@ pub(super) mod generate {
                     .json(&SendEmailBody {
                         to: email_trimmed,
                         from: &state.email_from_address,
-                        subject: &format!("{}: Verify your email", {
-                            #[expect(clippy::unwrap_used, reason = "verified at setup")]
-                            state.issuer.host_str().unwrap()
-                        }),
-                        html: &register_email_body(&state.issuer, &given_name, &otp, email_token)?,
+                        subject: &subject,
+                        html: &html,
                     })
                     .send()
                     .await?

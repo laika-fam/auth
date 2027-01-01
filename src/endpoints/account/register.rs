@@ -54,6 +54,7 @@ pub(super) async fn post(
         email_trimmed,
         &form.given_name,
         Some(&form.family_name),
+        None,
         "/register/confirm",
     )
     .await
