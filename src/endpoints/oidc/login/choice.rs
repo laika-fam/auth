@@ -111,7 +111,7 @@ mod email {
             .get_result::<(String, Option<String>)>(&mut db)
             .await
             .optional()
-            .context("look up account for email sign-in")?
+            .context("can't look up accounts")?
         else {
             return Ok(message(StatusCode::FORBIDDEN, SIGN_IN_UNAVAILABLE));
         };

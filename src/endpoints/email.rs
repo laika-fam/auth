@@ -149,6 +149,7 @@ pub(super) mod generate {
         .context("create email text")
     }
 
+    #[expect(clippy::too_many_arguments, reason = "complex function, deal with it")]
     pub async fn make_and_send(
         state: &AppState,
         mut db: PooledAsyncPgConnection,
@@ -165,7 +166,7 @@ pub(super) mod generate {
             PendingEmailKind::SignInOauth if backing_oauth_state_id.is_some() => {}
             PendingEmailKind::Register | PendingEmailKind::SignInOauth => {
                 return Err(
-                    anyhow::anyhow!("email proof kind does not match its oauth binding").into(),
+                    anyhow::anyhow!("email kind mismatch").into(),
                 );
             }
             PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => todo!(),
