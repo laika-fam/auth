@@ -52,29 +52,32 @@ pub(crate) type DbConnection = diesel_async::pooled_connection::deadpool::Object
 
 struct AppStateInner {
     pub http: reqwest::Client,
+    pub db_pool: Pool<AsyncPgConnection>,
+    pub google_client_id: Box<str>,
+    pub google_client_secret: Box<str>,
+    pub sessions: MokaKV<uuid::Uuid, Arc<Session>>,
+    pub session_ttl: core::time::Duration,
+
     pub issuer: url::Url,
     pub keys: Jwks,
     // as long as cookie referents live in memory, there is no reason to not vary this key
     pub cookie_signing_key: cookie::Key,
     pub backing_oauth_state_ttl: core::time::Duration,
     pub backing_oauth_states: MokaKV<uuid::Uuid, BackingOauthState>,
-    // value is the expected goog account id during the single re-consent round trip
-    pub standalone_goog_states: MokaKV<uuid::Uuid, Option<Arc<str>>>,
-    pub sessions: MokaKV<uuid::Uuid, Arc<Session>>,
-    pub session_ttl: core::time::Duration,
-    pub google_client_id: Box<str>,
-    pub google_client_secret: Box<str>,
-    pub cloudflare_account_id: uuid::Uuid,
-    pub cloudflare_api_token: Box<str>,
-    pub email_from_address: Box<str>,
-    pub hmac_secret: Box<[u8]>,
-    pub email_ttl: core::time::Duration,
     pub auth_codes: MokaKV<uuid::Uuid, Arc<AuthCode>>,
     pub access_tokens: MokaKV<uuid::Uuid, Arc<AccessToken>>,
     pub access_token_ttl: core::time::Duration,
     // refresh tokens in db
     pub refresh_token_ttl: core::time::Duration,
-    pub db_pool: Pool<AsyncPgConnection>,
+
+    // value is the expected goog account id during the single re-consent round trip
+    pub standalone_goog_states: MokaKV<uuid::Uuid, Option<Arc<str>>>,
+
+    pub cloudflare_account_id: uuid::Uuid,
+    pub cloudflare_api_token: Box<str>,
+    pub email_from_address: Box<str>,
+    pub hmac_secret: Box<[u8]>,
+    pub email_ttl: core::time::Duration,
 }
 
 fn assert_var<T>(var: &str) -> T
@@ -118,6 +121,20 @@ impl AppState {
 
         Self(Arc::new(AppStateInner {
             http: reqwest::Client::new(),
+            db_pool: {
+                let db_url = assert_var::<String>("DATABASE_URL");
+                let config = AsyncDieselConnectionManager::<AsyncPgConnection>::new(&db_url);
+                #[expect(clippy::unwrap_used, reason = "we can crash if setup fails")]
+                Pool::builder(config).build().unwrap()
+            },
+            google_client_id: assert_var::<String>("GOOGLE_CLIENT_ID").into_boxed_str(),
+            google_client_secret: assert_var::<String>("GOOGLE_CLIENT_SECRET").into_boxed_str(),
+            sessions: MokaKV::builder()
+                .max_capacity(10_000)
+                .initial_capacity(100)
+                .time_to_live(session_ttl)
+                .build(),
+            session_ttl,
             issuer: {
                 let issuer = assert_var::<url::Url>("ISSUER");
                 assert!(issuer.host_str().is_some(), "issuer should have host");
@@ -131,24 +148,6 @@ impl AppState {
                 .initial_capacity(100)
                 .time_to_live(backing_oauth_state_ttl)
                 .build(),
-            standalone_goog_states: MokaKV::builder()
-                .max_capacity(10_000)
-                .initial_capacity(100)
-                .time_to_live(backing_oauth_state_ttl)
-                .build(),
-            sessions: MokaKV::builder()
-                .max_capacity(10_000)
-                .initial_capacity(100)
-                .time_to_live(session_ttl)
-                .build(),
-            session_ttl,
-            google_client_id: assert_var::<String>("GOOGLE_CLIENT_ID").into_boxed_str(),
-            google_client_secret: assert_var::<String>("GOOGLE_CLIENT_SECRET").into_boxed_str(),
-            cloudflare_account_id: assert_var("CLOUDFLARE_ACCOUNT_ID"),
-            cloudflare_api_token: assert_var::<String>("CLOUDFLARE_API_TOKEN").into_boxed_str(),
-            email_from_address: assert_var::<String>("EMAIL_FROM_ADDRESS").into_boxed_str(),
-            hmac_secret: Box::from(assert_var::<String>("HMAC_SECRET").into_bytes()),
-            email_ttl: core::time::Duration::from_secs(assert_var("EMAIL_TTL")),
             auth_codes: MokaKV::builder()
                 .max_capacity(10_000)
                 .initial_capacity(100)
@@ -161,12 +160,16 @@ impl AppState {
                 .build(),
             access_token_ttl,
             refresh_token_ttl: core::time::Duration::from_secs(assert_var("REFRESH_TOKEN_TTL")),
-            db_pool: {
-                let db_url = assert_var::<String>("DATABASE_URL");
-                let config = AsyncDieselConnectionManager::<AsyncPgConnection>::new(&db_url);
-                #[expect(clippy::unwrap_used, reason = "we can crash if setup fails")]
-                Pool::builder(config).build().unwrap()
-            },
+            standalone_goog_states: MokaKV::builder()
+                .max_capacity(10_000)
+                .initial_capacity(100)
+                .time_to_live(backing_oauth_state_ttl)
+                .build(),
+            cloudflare_account_id: assert_var("CLOUDFLARE_ACCOUNT_ID"),
+            cloudflare_api_token: assert_var::<String>("CLOUDFLARE_API_TOKEN").into_boxed_str(),
+            email_from_address: assert_var::<String>("EMAIL_FROM_ADDRESS").into_boxed_str(),
+            hmac_secret: Box::from(assert_var::<String>("HMAC_SECRET").into_bytes()),
+            email_ttl: core::time::Duration::from_secs(assert_var("EMAIL_TTL")),
         }))
     }
 }
