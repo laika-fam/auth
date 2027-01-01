@@ -521,9 +521,9 @@ async fn handle_email_attempt(
 pub async fn post_otp(
     State(state): State<AppState>,
     _: SameOrigin,
+    cookies: PrivateCookieJar,
     email_id: UuidInCookie<PendingEmailId>,
     browser_id: UuidInCookie<BrowserId>,
-    cookies: PrivateCookieJar,
     Form(body): Form<PostOtpForm>,
 ) -> crate::Result<Response> {
     handle_email_attempt(
@@ -560,9 +560,9 @@ pub struct PostLinkForm {
 pub async fn post_link(
     State(state): State<AppState>,
     _: SameOrigin,
+    cookies: PrivateCookieJar,
     email_id: UuidInCookie<PendingEmailId>,
     browser_id: UuidInCookie<BrowserId>,
-    cookies: PrivateCookieJar,
     Form(body): Form<PostLinkForm>,
 ) -> crate::Result<Response> {
     handle_email_attempt(
