@@ -94,7 +94,7 @@ pub(super) mod generate {
     fn proof_link(issuer: &url::Url, token: uuid::Uuid) -> anyhow::Result<url::Url> {
         issuer
             .join(&format!("/email/link?token={}", token.simple()))
-            .context("email proof link")
+            .context("link in email is valid URL")
     }
 
     fn register_email_body(
