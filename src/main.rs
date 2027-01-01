@@ -78,41 +78,11 @@ where
         .unwrap_or_else(|_| panic!("malformed ${var}"))
 }
 
-fn cookie_signing_key_from_seed(seed: u64) -> cookie::Key {
-    let mut rng = rand::rngs::ChaCha20Rng::seed_from_u64(seed);
-    let mut key_bytes = [0_u8; 64];
-    rng.fill_bytes(&mut key_bytes);
-    cookie::Key::from(&key_bytes)
-}
-
 impl AppState {
     pub async fn new() -> Self {
-        let config = aws_config::load_defaults(aws_config::BehaviorVersion::v2026_12_14()).await;
-        let aws = aws_sdk_s3::Client::new(&config);
-
-        let keys = if let Ok(bucket_name) = std::env::var("AWS_S3_BUCKET_NAME") {
-            if let Ok(Some(keys)) = Jwks::from_aws(&aws, &bucket_name).await {
-                keys
-            } else {
-                let keys = Jwks::new().await;
-                if keys.to_aws(&aws, &bucket_name).await.is_err() {
-                    eprintln!(
-                        "warning: couldn't save newly generated keys; they will not persist!"
-                    );
-                }
-                keys
-            }
-        } else {
-            eprintln!("warning: no mount path; keys will not persist!");
-
-            Jwks::new().await
-        };
-
-        let session_ttl = core::time::Duration::from_secs(assert_var("SESSION_TTL"));
-        let backing_oauth_state_ttl =
-            core::time::Duration::from_secs(assert_var("BACKING_OAUTH_STATE_TTL"));
-        let access_token_ttl = core::time::Duration::from_secs(assert_var("ACCESS_TOKEN_TTL"));
-        let cookie_signing_key_seed = assert_var::<u64>("COOKIE_SIGNING_KEY_SEED");
+        let aws = aws_sdk_s3::Client::new(
+            &aws_config::load_defaults(aws_config::BehaviorVersion::v2026_12_14()).await,
+        );
 
         Self(Arc::new(AppStateInner {
             http: reqwest::Client::new(),
@@ -124,17 +94,41 @@ impl AppState {
             },
             google_client_id: assert_var::<String>("GOOGLE_CLIENT_ID").into_boxed_str(),
             google_client_secret: assert_var::<String>("GOOGLE_CLIENT_SECRET").into_boxed_str(),
-            session_ttl,
+            session_ttl: core::time::Duration::from_secs(assert_var("SESSION_TTL")),
             issuer: {
                 let issuer = assert_var::<url::Url>("ISSUER");
                 assert!(issuer.host_str().is_some(), "issuer should have host");
                 issuer
             },
-            keys,
-            cookie_signing_key: cookie_signing_key_from_seed(cookie_signing_key_seed),
-            backing_oauth_state_ttl,
+            keys: if let Ok(bucket_name) = std::env::var("AWS_S3_BUCKET_NAME") {
+                if let Ok(Some(keys)) = Jwks::from_aws(&aws, &bucket_name).await {
+                    keys
+                } else {
+                    let keys = Jwks::new().await;
+                    if keys.to_aws(&aws, &bucket_name).await.is_err() {
+                        eprintln!(
+                            "warning: couldn't save newly generated keys; they will not persist!"
+                        );
+                    }
+                    keys
+                }
+            } else {
+                eprintln!("warning: no mount path; keys will not persist!");
+
+                Jwks::new().await
+            },
+            cookie_signing_key: {
+                let cookie_signing_key_seed = assert_var::<u64>("COOKIE_SIGNING_KEY_SEED");
+                let mut rng = rand::rngs::ChaCha20Rng::seed_from_u64(cookie_signing_key_seed);
+                let mut key_bytes = [0_u8; 64];
+                rng.fill_bytes(&mut key_bytes);
+                cookie::Key::from(&key_bytes)
+            },
+            backing_oauth_state_ttl: core::time::Duration::from_secs(assert_var(
+                "BACKING_OAUTH_STATE_TTL",
+            )),
             auth_code_ttl: core::time::Duration::from_secs(assert_var("AUTH_CODE_TTL")),
-            access_token_ttl,
+            access_token_ttl: core::time::Duration::from_secs(assert_var("ACCESS_TOKEN_TTL")),
             refresh_token_ttl: core::time::Duration::from_secs(assert_var("REFRESH_TOKEN_TTL")),
             time_to_next_proof: core::time::Duration::from_secs(assert_var("TIME_TO_NEXT_PROOF")),
             cloudflare_account_id: assert_var("CLOUDFLARE_ACCOUNT_ID"),
