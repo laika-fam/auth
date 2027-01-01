@@ -405,7 +405,13 @@ pub async fn post_otp(
         google_token_expiry: None,
     });
 
-    state.last_proof_time.insert((consumed.user_id, browser_id), time::UtcDateTime::now()).await;
+    state
+        .last_proof_time
+        .insert(
+            (consumed.user_id.0, base.browser_id),
+            time::UtcDateTime::now(),
+        )
+        .await;
     state.sessions.insert(session_id, session.clone()).await;
 
     let mut cookie = UuidInCookie::<SessionCookie>::make(&state, session_id);
