@@ -1,5 +1,6 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
+use crate::db::schema::passkey_whitelist;
 use crate::endpoints::cookie::BrowserId;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
@@ -17,6 +18,10 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use axum::response::Response;
 use axum_extra::extract::PrivateCookieJar;
+use diesel::ExpressionMethods as _;
+use diesel::QueryDsl as _;
+use diesel::dsl::exists;
+use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -77,6 +82,8 @@ pub(crate) async fn get(
         ));
     }
 
+    let mut db = state.db_pool.get().await.context("db down?")?;
+
     if let Some(sess_id) = sess.value
         && let Some(sess_state) = state.sessions.get(&sess_id).await
         && query.prompt != Some(PromptType::Consent)
@@ -85,12 +92,14 @@ pub(crate) async fn get(
             query.scope.split(' ').all(|s| session_scopes.contains(s))
         }
         // a session this client doesn't accept falls through to sign-in, so the user can switch
-        && {
-            let mut db = state.db_pool.get().await.context("db down?")?;
-            oidc::oauth_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
-        }
+        && oidc::oauth_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
+        && diesel::select(exists(
+            passkey_whitelist::table.filter(passkey_whitelist::email.eq(&sess_state.email)),
+        ))
+        .get_result::<bool>(&mut db)
+        .await?
     {
-        // TODO: re-check whitelists?
+        drop(db);
 
         let auth_code = uuid::Uuid::new_v4();
 
@@ -122,6 +131,8 @@ pub(crate) async fn get(
 
         return Ok(found_redirect(String::from(ret), None));
     }
+
+    drop(db);
 
     if query.prompt == Some(PromptType::None) {
         let mut ret = redirect_uri;
