@@ -94,6 +94,7 @@ pub async fn get_email(
 const MAX_OTP_ATTEMPTS: i64 = 5;
 const GOOGLE_FREE_SCOPE: &str = "openid email profile";
 
+// reuse for link-based confirmation
 #[derive(Debug, HasQuery)]
 #[diesel(table_name = pending_email)]
 struct PendingEmailBaseSelect {
@@ -224,11 +225,11 @@ pub async fn post_otp(
         return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
     }
 
-    const OAUTH_EXPIRED: &str = "this oauth login expired; start again from the client";
+    const OAUTH_EXPIRED: &str = "this oauth login has expired, start again";
 
-    let oauth_state_id = if base.kind == PendingEmailKind::SignInOauth {
+    let opt_oauth_state = if base.kind == PendingEmailKind::SignInOauth {
         let Some(oauth_state_id) = base.backing_oauth_state_id else {
-            return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
+            return Ok(message(StatusCode::BAD_REQUEST, "where'd your state go?"));
         };
         let Some(backing_state) = state.backing_oauth_states.get(&oauth_state_id).await else {
             return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
@@ -236,7 +237,7 @@ pub async fn post_otp(
         if browser_id.value != Some(backing_state.browser_id) {
             return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
         }
-        Some(oauth_state_id)
+        Some((oauth_state_id, backing_state))
     } else {
         None
     };
@@ -363,37 +364,7 @@ pub async fn post_otp(
         }
     };
 
-    if let Some(oauth_state_id) = oauth_state_id {
-        let user_exists = diesel::select(exists(
-            user_::table.filter(user_::id.eq(consumed.user_id.0)),
-        ))
-        .get_result::<bool>(&mut db)
-        .await
-        .context("recheck user")?;
-        if !user_exists {
-            return Ok(message(
-                StatusCode::BAD_REQUEST,
-                "there is no user account by this email (was it deleted?)",
-            ));
-        }
-
-        let still_whitelisted = diesel::select(exists(
-            passkey_whitelist::table.filter(passkey_whitelist::email.eq(&consumed.email)),
-        ))
-        .get_result::<bool>(&mut db)
-        .await
-        .context("recheck passkey whitelist")?;
-        if !still_whitelisted {
-            return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
-        }
-
-        let Some(backing_state) = state.backing_oauth_states.get(&oauth_state_id).await else {
-            return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
-        };
-        if browser_id.value != Some(backing_state.browser_id) {
-            return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
-        }
-
+    if let Some((oauth_state_id, backing_state)) = opt_oauth_state {
         if !oauth_email_allowed(&mut db, &backing_state.client_id, &consumed.email).await? {
             return Ok(message(StatusCode::FORBIDDEN, "you aren't allowed here"));
         }
