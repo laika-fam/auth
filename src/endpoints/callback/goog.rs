@@ -1,6 +1,6 @@
 use crate::AppState;
-use crate::PooledAsyncPgConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
+use crate::PooledAsyncPgConnection;
 use crate::db::find_or_create_user;
 use crate::db::schema::google_grant;
 use crate::db::schema::user_;

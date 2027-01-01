@@ -48,7 +48,8 @@ impl axum::extract::FromRef<AppState> for cookie::Key {
 }
 
 pub(crate) type MokaKV<K, V> = moka::future::Cache<K, V>;
-pub(crate) type PooledAsyncPgConnection = diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
+pub(crate) type PooledAsyncPgConnection =
+    diesel_async::pooled_connection::deadpool::Object<AsyncPgConnection>;
 
 struct AppStateInner {
     pub http: reqwest::Client,
