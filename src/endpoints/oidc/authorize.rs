@@ -93,11 +93,12 @@ pub(crate) async fn get(
         }
         // a session this client doesn't accept falls through to sign-in, so the user can switch
         && oidc::oauth_email_allowed(&mut db, &query.client_id, &sess_state.email).await?
-        && diesel::select(exists(
-            passkey_whitelist::table.filter(passkey_whitelist::email.eq(&sess_state.email)),
-        ))
-        .get_result::<bool>(&mut db)
-        .await?
+        && (sess_state.has_google_grant
+            || diesel::select(exists(
+                passkey_whitelist::table.filter(passkey_whitelist::email.eq(&sess_state.email)),
+            ))
+            .get_result::<bool>(&mut db)
+            .await?)
     {
         drop(db);
 

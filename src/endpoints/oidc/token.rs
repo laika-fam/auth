@@ -1,5 +1,6 @@
 use crate::AppState;
 use crate::db::schema::google_grant;
+use crate::db::schema::passkey_whitelist;
 use crate::db::schema::refresh_token;
 use crate::endpoints::NOT_WHITELISTED;
 use crate::endpoints::callback::goog::fetch_userinfo;
@@ -24,6 +25,7 @@ use diesel::HasQuery;
 use diesel::Insertable;
 use diesel::QueryDsl as _;
 use diesel::SelectableHelper as _;
+use diesel::dsl::exists;
 use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 use serde::Serialize;
@@ -484,6 +486,31 @@ pub(crate) async fn post(
                     );
                 };
                 db = reacquired;
+            } else {
+                match diesel::select(exists(
+                    passkey_whitelist::table
+                        .filter(passkey_whitelist::email.eq(&refresh_token_stored.email)),
+                ))
+                .get_result::<bool>(&mut db)
+                .await
+                {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        let _ = diesel::delete(
+                            refresh_token::table.filter(refresh_token::id.eq(refresh_token)),
+                        )
+                        .execute(&mut db)
+                        .await;
+                        return token_error(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_grant",
+                            NOT_WHITELISTED,
+                        );
+                    }
+                    Err(_) => {
+                        return token_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "");
+                    }
+                }
             }
 
             match oauth_email_allowed(
