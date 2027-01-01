@@ -1,10 +1,10 @@
-use crate::endpoints::NOT_WHITELISTED;
 use crate::AppState;
 use crate::db::PendingEmailKind;
 use crate::db::find_or_create_user;
 use crate::db::schema::passkey_whitelist;
 use crate::db::schema::pending_email;
 use crate::db::schema::user_;
+use crate::endpoints::NOT_WHITELISTED;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::WithStatusCode as _;
 use crate::endpoints::authorize::oauth_email_allowed;
@@ -366,11 +366,20 @@ pub async fn post_otp(
     };
 
     // couldn't check this earlier
-    if let Some((_oauth_state_id, backing_state)) = &opt_oauth_state
+    if let Some((_, backing_state)) = &opt_oauth_state
         && !oauth_email_allowed(&mut db, &backing_state.client_id, &consumed.email).await?
     {
         return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
     }
+
+    let oauth_backing_state = if let Some((oauth_state_id, _)) = opt_oauth_state {
+        let Some(backing_state) = state.backing_oauth_states.remove(&oauth_state_id).await else {
+            return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
+        };
+        Some(backing_state)
+    } else {
+        None
+    };
 
     let session_id = uuid::Uuid::new_v4();
     let session = Arc::new(Session {
@@ -386,7 +395,7 @@ pub async fn post_otp(
         family_name: consumed.family_name.map(Arc::from),
         picture: None,
         locale: None,
-        scope: if let Some((_, backing_state)) = &opt_oauth_state {
+        scope: if let Some(backing_state) = &oauth_backing_state {
             backing_state.scope.clone()
         } else {
             Arc::from(GOOGLE_FREE_SCOPE)
@@ -404,7 +413,7 @@ pub async fn post_otp(
     cookies = cookies.add(cookie);
     cookies = cookies.remove(UuidInCookie::<PendingEmailId>::remove(&state));
 
-    if let Some((_oauth_state_id, backing_state)) = opt_oauth_state {
+    if let Some(backing_state) = oauth_backing_state {
         let auth_code_id = uuid::Uuid::new_v4();
         state
             .auth_codes

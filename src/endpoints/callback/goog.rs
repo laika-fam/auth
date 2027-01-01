@@ -1,10 +1,10 @@
-use crate::endpoints::NOT_WHITELISTED;
 use crate::AppState;
 use crate::DbConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
 use crate::db::find_or_create_user;
 use crate::db::schema::google_grant;
 use crate::db::schema::user_;
+use crate::endpoints::NOT_WHITELISTED;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::authorize::standalone_email_allowed;
 use crate::endpoints::cookie::BrowserId;
