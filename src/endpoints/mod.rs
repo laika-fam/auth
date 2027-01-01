@@ -118,18 +118,6 @@ mod cookie {
         const PATH_HTTP: &'static str = "/";
     }
 
-    /// Pending OIDC authorization id for this browser.
-    /// `/email/*` rejects a `state` query parameter, so OTP continuation reads this cookie.
-    pub(crate) struct PendingOauth;
-
-    impl AppCookie for PendingOauth {
-        const NAME_HTTP: &'static str = "pending_oauth";
-        const NAME_HTTPS: &'static str = "__Host-pending_oauth";
-        const SAME_SITE_HTTPS: SameSite = SameSite::Lax;
-        const SAME_SITE_HTTP: SameSite = SameSite::Lax;
-        const PATH_HTTP: &'static str = "/";
-    }
-
     /// OAuth state for standalone Google sign-in (not OIDC authorize).
     pub(crate) struct GoogState;
 

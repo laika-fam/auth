@@ -9,7 +9,6 @@ use crate::endpoints::WithStatusCode as _;
 use crate::endpoints::authorize::oauth_email_allowed;
 use crate::endpoints::cookie::BrowserId;
 use crate::endpoints::cookie::PendingEmailId;
-use crate::endpoints::cookie::PendingOauth;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::response::found_redirect;
@@ -100,6 +99,7 @@ const GOOGLE_FREE_SCOPE: &str = "openid email profile";
 struct PendingEmailBaseSelect {
     email: String,
     kind: PendingEmailKind,
+    backing_oauth_state_id: Option<uuid::Uuid>,
     browser_id: uuid::Uuid,
     attempt_no: i64,
     successfully_consumed: bool,
@@ -227,8 +227,7 @@ pub async fn post_otp(
     const OAUTH_EXPIRED: &str = "this oauth login expired; start again from the client";
 
     let oauth_state_id = if base.kind == PendingEmailKind::SignInOauth {
-        let Some(oauth_state_id) = UuidInCookie::<PendingOauth>::from_jar(&state, &cookies).value
-        else {
+        let Some(oauth_state_id) = base.backing_oauth_state_id else {
             return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
         };
         let Some(backing_state) = state.backing_oauth_states.get(&oauth_state_id).await else {
@@ -432,7 +431,6 @@ pub async fn post_otp(
         cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
         cookies = cookies.add(cookie);
         cookies = cookies.remove(UuidInCookie::<PendingEmailId>::remove(&state));
-        cookies = cookies.remove(UuidInCookie::<PendingOauth>::remove(&state));
 
         let auth_code_id = uuid::Uuid::new_v4();
         state
