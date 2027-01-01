@@ -18,6 +18,8 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use serde::Deserialize;
 
+const NOT_WHITELISTED: &str = "you aren't allowed here";
+
 mod cookie {
     use crate::AppState;
     use crate::model::SimpleUuidBuf;

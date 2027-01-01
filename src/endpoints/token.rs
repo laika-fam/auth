@@ -28,6 +28,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use sha2::Digest as _;
 use std::sync::Arc;
+use crate::endpoints::NOT_WHITELISTED;
 
 const BASE64_ENGINE: base64::engine::GeneralPurpose =
     base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -502,7 +503,7 @@ pub(crate) async fn post(
                     return token_error(
                         StatusCode::BAD_REQUEST,
                         "invalid_grant",
-                        "you aren't allowed here",
+                        NOT_WHITELISTED,
                     );
                 }
                 Err(_) => {

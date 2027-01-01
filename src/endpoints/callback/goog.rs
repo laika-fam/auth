@@ -1,3 +1,4 @@
+use crate::endpoints::NOT_WHITELISTED;
 use crate::AppState;
 use crate::DbConnection;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
@@ -571,7 +572,7 @@ async fn finish_callback(
     if !allowed {
         return Ok(flow.reject(
             "access_denied",
-            Some("you aren't allowed here"),
+            Some(NOT_WHITELISTED),
             "/sign-in?error=denied",
             cookies,
         ));

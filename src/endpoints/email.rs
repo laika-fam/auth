@@ -1,3 +1,4 @@
+use crate::endpoints::NOT_WHITELISTED;
 use crate::AppState;
 use crate::db::PendingEmailKind;
 use crate::db::find_or_create_user;
@@ -14,7 +15,9 @@ use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use crate::model::AccountProvenance;
+use crate::model::AuthCode;
 use crate::model::Session;
+use crate::model::SimpleUuidBuf;
 use crate::model::UserId;
 use anyhow::Context as _;
 use axum::Form;
@@ -362,68 +365,46 @@ pub async fn post_otp(
         }
     };
 
+    // couldn't check this earlier
+    if let Some((_oauth_state_id, backing_state)) = &opt_oauth_state
+        && !oauth_email_allowed(&mut db, &backing_state.client_id, &consumed.email).await?
+    {
+        return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
+    }
+
     let session_id = uuid::Uuid::new_v4();
-    let session = Arc::new(
-        if let Some((oauth_state_id, backing_state)) = opt_oauth_state {
-            if !oauth_email_allowed(&mut db, &backing_state.client_id, &consumed.email).await? {
-                return Ok(message(StatusCode::FORBIDDEN, "you aren't allowed here"));
-            }
-
-            let Some(backing_state) = state.backing_oauth_states.remove(&oauth_state_id).await
-            else {
-                return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
-            };
-
-            let session_id = uuid::Uuid::new_v4();
-            Session {
-                user_id: consumed.user_id,
-                browser_id: base.browser_id,
-                email: Arc::from(consumed.email),
-                email_verified: true,
-                name: Arc::from(account_display_name(
-                    &consumed.given_name,
-                    consumed.family_name.as_deref(),
-                )),
-                given_name: Some(Arc::from(consumed.given_name)),
-                family_name: consumed.family_name.map(Arc::from),
-                picture: None,
-                locale: None,
-                scope: backing_state.scope.clone(),
-                google_access_token: None,
-                has_google_grant: false,
-                google_token_expiry: None,
-            }
+    let session = Arc::new(Session {
+        user_id: consumed.user_id,
+        browser_id: base.browser_id,
+        email: Arc::from(consumed.email),
+        email_verified: true,
+        name: Arc::from(account_display_name(
+            &consumed.given_name,
+            consumed.family_name.as_deref(),
+        )),
+        given_name: Some(Arc::from(consumed.given_name)),
+        family_name: consumed.family_name.map(Arc::from),
+        picture: None,
+        locale: None,
+        scope: if let Some((_, backing_state)) = &opt_oauth_state {
+            backing_state.scope.clone()
         } else {
-            Session {
-                user_id: consumed.user_id,
-                browser_id: base.browser_id,
-                email: Arc::from(consumed.email),
-                email_verified: true,
-                name: Arc::from(account_display_name(
-                    &consumed.given_name,
-                    consumed.family_name.as_deref(),
-                )),
-                given_name: Some(Arc::from(consumed.given_name)),
-                family_name: consumed.family_name.map(Arc::from),
-                picture: None,
-                locale: None,
-                scope: Arc::from(GOOGLE_FREE_SCOPE),
-                google_access_token: None,
-                has_google_grant: false,
-                google_token_expiry: None,
-            }
+            Arc::from(GOOGLE_FREE_SCOPE)
         },
-    );
+        google_access_token: None,
+        has_google_grant: false,
+        google_token_expiry: None,
+    });
 
     // set last proof time
-    state.sessions.insert(session_id, session).await;
+    state.sessions.insert(session_id, session.clone()).await;
 
     let mut cookie = UuidInCookie::<SessionCookie>::make(&state, session_id);
     cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
     cookies = cookies.add(cookie);
     cookies = cookies.remove(UuidInCookie::<PendingEmailId>::remove(&state));
 
-    if consumed.kind == PendingEmailKind::SignInOauth {
+    if let Some((_oauth_state_id, backing_state)) = opt_oauth_state {
         let auth_code_id = uuid::Uuid::new_v4();
         state
             .auth_codes
