@@ -133,4 +133,5 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/authorize", get(authorize::get))
         .route("/token", post(token::post))
         .route("/userinfo", get(userinfo::get))
+        .nest("/login", login::router())
 }
