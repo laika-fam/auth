@@ -819,9 +819,7 @@ mod submit {
 
         let mut response = found_redirect(
             match base.kind {
-                PendingEmailKind::Manage => {
-                    todo!("management page url")
-                }
+                PendingEmailKind::Manage => "/manage",
                 PendingEmailKind::Register | PendingEmailKind::SignInStandalone => "/",
                 PendingEmailKind::SignInOauth => unreachable!("already diverged"),
             },
