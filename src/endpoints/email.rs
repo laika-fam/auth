@@ -1,6 +1,7 @@
 use crate::AppState;
 use crate::db::PendingEmailKind;
-use crate::db::schema::{pending_email, session};
+use crate::db::schema::pending_email;
+use crate::db::schema::session;
 use crate::db::schema::user_;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::WithStatusCode as _;
@@ -89,14 +90,13 @@ async fn post_manage(
 
     let mut db = state.db_pool.get().await.context("db down?")?;
 
-    let Some((email, given_name, family_name)) = user_::table
+    let (email, given_name, family_name) = user_::table
         .inner_join(session::table)
         .select((user_::email, user_::given_name, user_::family_name))
         .filter(session::id.eq(session_id))
         .get_result::<(String, String, Option<String>)>(&mut db)
         .await
-        .optional()
-        .context("can't look up accounts")?;
+        .context("can't look up account")?;
 
     generate::make_and_send(
         &state,
