@@ -1,12 +1,12 @@
 use crate::AppState;
 use crate::db::PendingEmailKind;
-use crate::db::schema::pending_email;
+use crate::db::schema::{pending_email, session};
+use crate::db::schema::user_;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::WithStatusCode as _;
 use crate::endpoints::cookie::PendingEmailId;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
-use crate::model::Session;
 use anyhow::Context as _;
 use axum::Json;
 use axum::Router;
@@ -88,19 +88,24 @@ async fn post_manage(
         .with_status_code(StatusCode::UNAUTHORIZED)?;
 
     let mut db = state.db_pool.get().await.context("db down?")?;
-    let session = Session::get(&mut db, session_id)
-        .await?
-        .context("you have no session")
-        .with_status_code(StatusCode::UNAUTHORIZED)?;
+
+    let Some((email, given_name, family_name)) = user_::table
+        .inner_join(session::table)
+        .select((user_::email, user_::given_name, user_::family_name))
+        .filter(session::id.eq(session_id))
+        .get_result::<(String, String, Option<String>)>(&mut db)
+        .await
+        .optional()
+        .context("can't look up accounts")?;
 
     generate::make_and_send(
         &state,
         db,
         cookies,
         PendingEmailKind::Manage,
-        &session.email,
-        &session.given_name,
-        session.family_name.as_deref(),
+        &email,
+        &given_name,
+        family_name.as_deref(),
         None,
         "/manage",
     )
@@ -963,30 +968,6 @@ mod submit {
             return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
         }
 
-        if !diesel::select(exists(
-            local_whitelist::table.filter(local_whitelist::email.eq(&base.email)),
-        ))
-        .get_result::<bool>(&mut db)
-        .await
-        .context("recheck local whitelist")?
-        {
-            return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
-        }
-
-        let Some((user_id, given_name, family_name)) = user_::table
-            .select((user_::id, user_::given_name, user_::family_name))
-            .filter(user_::email.eq(&base.email))
-            .get_result::<(uuid::Uuid, String, Option<String>)>(&mut db)
-            .await
-            .optional()
-            .context("recheck user")?
-        else {
-            return Ok(message(
-                StatusCode::BAD_REQUEST,
-                "there is no user account by this email (was it deleted?)",
-            ));
-        };
-
         if !oauth_email_allowed(&mut db, &backing_state.client_id, &base.email).await? {
             return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
         }
@@ -1006,6 +987,20 @@ mod submit {
             crate::model::BackingOauthState::take(&mut db, oauth_state_id).await?
         else {
             return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
+        };
+
+        let Some((user_id, given_name, family_name)) = user_::table
+            .select((user_::id, user_::given_name, user_::family_name))
+            .filter(user_::email.eq(&base.email))
+            .get_result::<(uuid::Uuid, String, Option<String>)>(&mut db)
+            .await
+            .optional()
+            .context("recheck user")?
+        else {
+            return Ok(message(
+                StatusCode::BAD_REQUEST,
+                "there is no user account by this email (was it deleted?)",
+            ));
         };
 
         let session_id = uuid::Uuid::new_v4();
