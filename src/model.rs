@@ -301,7 +301,7 @@ impl SessionRow {
 }
 
 #[derive(Debug, diesel::Insertable)]
-#[diesel(table_name = crate::db::schema::session)]
+#[diesel(table_name = session)]
 struct SessionInsert<'o> {
     id: uuid::Uuid,
     user_id: uuid::Uuid,
@@ -406,13 +406,13 @@ pub(crate) async fn insert_last_proof_time(
             expires: proved_at.add(ttl),
         })
         .on_conflict((
-            crate::db::schema::last_proof_time::user_id,
-            crate::db::schema::last_proof_time::browser_id,
+            last_proof_time::user_id,
+            last_proof_time::browser_id,
         ))
         .do_update()
         .set((
-            crate::db::schema::last_proof_time::proved_at.eq(proved_at),
-            crate::db::schema::last_proof_time::expires.eq(proved_at.add(ttl)),
+            last_proof_time::proved_at.eq(proved_at),
+            last_proof_time::expires.eq(proved_at.add(ttl)),
         ))
         .execute(db)
         .await
