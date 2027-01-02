@@ -46,22 +46,33 @@ export function reloadOnRestore() {
   });
 }
 
+type SessionLoad = { ok: true; session: AccountSession | undefined } | { ok: false };
+
+let pageSessionLoad: Promise<SessionLoad> | undefined;
+
+function loadPageSession(): Promise<SessionLoad> {
+  pageSessionLoad ??= currentSession()
+    .then((session) => ({ ok: true as const, session }))
+    .catch(() => ({ ok: false as const }));
+  return pageSessionLoad;
+}
+
 export function loadSession(handlers: {
   onSession: (session: AccountSession) => void;
   onMissing: () => void;
   onError: () => void;
 }) {
   onSettled(() => {
-    void (async () => {
-      try {
-        const current = await currentSession();
-        if (!current) {
-          return handlers.onMissing();
-        }
-        handlers.onSession(current);
-      } catch {
+    void loadPageSession().then((result) => {
+      if (!result.ok) {
         handlers.onError();
+        return;
       }
-    })();
+      if (!result.session) {
+        handlers.onMissing();
+        return;
+      }
+      handlers.onSession(result.session);
+    });
   });
 }

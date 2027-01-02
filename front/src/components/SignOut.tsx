@@ -1,27 +1,24 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, Show, useContext } from "solid-js";
 
-import { type AccountSession, loadSession, postForm, reloadOnRestore } from "../scripts/lib.ts";
+import { postForm } from "../scripts/lib.ts";
+import { SessionContext, SessionProvider } from "./Session.tsx";
 import Status, { errorStatus, progressStatus, type StatusMessage } from "./Status";
 
 export default function SignOut() {
-  const [session, setSession] = createSignal<AccountSession>();
-  const [message, setMessage] = createSignal<StatusMessage | undefined>(
-    progressStatus("checking your session..."),
+  return (
+    <SessionProvider>
+      <SignOutPanel />
+    </SessionProvider>
   );
+}
 
-  reloadOnRestore();
-  loadSession({
-    onSession: (s) => {
-      setSession(s);
-      setMessage(undefined);
-    },
-    onMissing: () => window.location.replace("/sign-in"),
-    onError: () => setMessage(errorStatus("couldn't load your session")),
-  });
+function SignOutPanel() {
+  const page = useContext(SessionContext);
+  const [actionMessage, setActionMessage] = createSignal<StatusMessage | undefined>();
 
   return (
     <>
-      <Show when={session()}>
+      <Show when={page?.session()}>
         {(current) => (
           <section>
             <p>
@@ -30,7 +27,7 @@ export default function SignOut() {
             <button
               type="button"
               onClick={() => {
-                setMessage(progressStatus("signing out..."));
+                setActionMessage(progressStatus("signing out..."));
                 void (async () => {
                   try {
                     const result = await postForm("/logout");
@@ -38,9 +35,9 @@ export default function SignOut() {
                       window.location.replace("/sign-in?signed_out=1");
                       return;
                     }
-                    setMessage(errorStatus(result.message));
+                    setActionMessage(errorStatus(result.message));
                   } catch {
-                    setMessage(errorStatus("couldn't sign out"));
+                    setActionMessage(errorStatus("couldn't sign out"));
                   }
                 })();
               }}
@@ -50,7 +47,7 @@ export default function SignOut() {
           </section>
         )}
       </Show>
-      <Status message={message()} />
+      <Status message={actionMessage() ?? page?.loadMessage()} />
     </>
   );
 }
