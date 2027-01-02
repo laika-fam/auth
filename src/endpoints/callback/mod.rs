@@ -13,7 +13,10 @@ use diesel::QueryDsl as _;
 use diesel_async::AsyncPgConnection;
 use diesel_async::RunQueryDsl as _;
 
-async fn standalone_email_allowed(db: &mut AsyncPgConnection, email: &str) -> anyhow::Result<bool> {
+pub(crate) async fn standalone_email_allowed(
+    db: &mut AsyncPgConnection,
+    email: &str,
+) -> anyhow::Result<bool> {
     let groups = group_whitelist::table
         .select(group_whitelist::group_)
         .filter(group_whitelist::email.eq(email))

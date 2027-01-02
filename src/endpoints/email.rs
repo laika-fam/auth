@@ -162,12 +162,15 @@ pub(super) mod generate {
         redirect_to: &'static str,
     ) -> crate::Result<Response> {
         match email_kind {
-            PendingEmailKind::Register if backing_oauth_state_id.is_none() => {}
+            PendingEmailKind::Register | PendingEmailKind::SignInStandalone
+                if backing_oauth_state_id.is_none() => {}
             PendingEmailKind::SignInOauth if backing_oauth_state_id.is_some() => {}
-            PendingEmailKind::Register | PendingEmailKind::SignInOauth => {
+            PendingEmailKind::Register
+            | PendingEmailKind::SignInStandalone
+            | PendingEmailKind::SignInOauth => {
                 return Err(anyhow::anyhow!("email kind mismatch").into());
             }
-            PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => todo!(),
+            PendingEmailKind::Manage => todo!(),
         }
 
         if email_trimmed.len() > 90 {
@@ -282,10 +285,10 @@ pub(super) mod generate {
                     PendingEmailKind::Register => {
                         register_email_body(&state.issuer, given_name, &otp, email_token)?
                     }
-                    PendingEmailKind::SignInOauth => {
+                    PendingEmailKind::SignInOauth | PendingEmailKind::SignInStandalone => {
                         sign_in_email_body(&state.issuer, given_name, &otp, email_token)?
                     }
-                    PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => {
+                    PendingEmailKind::Manage => {
                         unreachable!("unsupported email kinds return before send")
                     }
                 };
@@ -297,8 +300,10 @@ pub(super) mod generate {
                     },
                     match email_kind {
                         PendingEmailKind::Register => "Verify your email",
-                        PendingEmailKind::SignInOauth => "Sign in",
-                        PendingEmailKind::SignInStandalone | PendingEmailKind::Manage => {
+                        PendingEmailKind::SignInOauth | PendingEmailKind::SignInStandalone => {
+                            "Sign in"
+                        }
+                        PendingEmailKind::Manage => {
                             unreachable!("unsupported email kinds return before send")
                         }
                     }
@@ -348,6 +353,7 @@ mod submit {
     use crate::endpoints::NOT_WHITELISTED;
     use crate::endpoints::SameOrigin;
     use crate::endpoints::WithStatusCode as _;
+    use crate::endpoints::callback::standalone_email_allowed;
     use crate::endpoints::cookie::BrowserId;
     use crate::endpoints::cookie::PendingEmailId;
     use crate::endpoints::cookie::SessionCookie;
@@ -537,6 +543,11 @@ mod submit {
 
         const OAUTH_EXPIRED: &str = "this oauth login has expired, start again";
 
+        if base.kind == PendingEmailKind::SignInStandalone && base.backing_oauth_state_id.is_some()
+        {
+            return Ok(message(StatusCode::BAD_REQUEST, "where'd your state go?"));
+        }
+
         let opt_oauth_state = if base.kind == PendingEmailKind::SignInOauth {
             let Some(oauth_state_id) = base.backing_oauth_state_id else {
                 return Ok(message(StatusCode::BAD_REQUEST, "where'd your state go?"));
@@ -702,6 +713,12 @@ mod submit {
         && !oauth_email_allowed(&mut db, &backing_state.client_id, &consumed.email).await?
         // if continue in previous tab, we will check this later
         && !continue_in_previous_tab
+        {
+            return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
+        }
+
+        if base.kind == PendingEmailKind::SignInStandalone
+            && !standalone_email_allowed(&mut db, &consumed.email).await?
         {
             return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
         }

@@ -1,6 +1,7 @@
 //! login independent of OIDC (but can share sessions)
 
 mod register;
+mod sign_in;
 
 use crate::AppState;
 use crate::endpoints::SameOrigin;
@@ -78,5 +79,6 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/session", get(get_session))
         .route("/sign-in/goog", post(signin_goog))
+        .route("/sign-in/email", post(sign_in::post_email))
         .route("/register", post(register::post))
 }
