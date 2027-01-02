@@ -104,6 +104,7 @@ export default function WaitForEmail() {
                   name="otp"
                   autocorrect="off"
                   autocomplete="false"
+                  autofocus
                   value={otp()}
                   onInput={(event) => setOtp(event.currentTarget.value)}
                 />
