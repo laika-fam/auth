@@ -37,13 +37,13 @@ enum PromptType {
 #[derive(Debug, Deserialize)]
 pub(crate) struct AuthorizeQuery {
     response_type: Box<str>,
-    client_id: Arc<str>,
-    redirect_uri: Arc<url::Url>,
+    client_id: Box<str>,
+    redirect_uri: url::Url,
     #[serde(default)]
-    nonce: Option<Arc<str>>,
-    scope: Arc<str>,
-    state: Option<Arc<str>>,
-    code_challenge: Arc<str>,
+    nonce: Option<Box<str>>,
+    scope: Box<str>,
+    state: Option<Box<str>>,
+    code_challenge: Box<str>,
     code_challenge_method: Box<str>,
     prompt: Option<PromptType>,
 }
@@ -55,8 +55,7 @@ pub(crate) async fn get(
     sess: UuidInCookie<SessionCookie>,
     Query(query): Query<AuthorizeQuery>,
 ) -> crate::Result<Response<axum::body::Body>> {
-    let redirect_uri = Arc::into_inner(query.redirect_uri)
-        .context("redirect_uri is newly deserialized thus solely owned")?;
+    let redirect_uri = query.redirect_uri;
 
     if !oidc::client_redirect_ok(&query.client_id, redirect_uri.as_str()) {
         return Ok((StatusCode::BAD_REQUEST, EXTREMELY_LOUD_INCORRECT_BUZZER).into_response());
@@ -107,13 +106,10 @@ pub(crate) async fn get(
                 scope: query.scope,
                 ..sess_state
             },
-            client_id: query.client_id.to_string().into_boxed_str(),
+            client_id: query.client_id,
             redirect_uri: redirect_uri.clone(),
-            nonce: query
-                .nonce
-                .as_deref()
-                .map(|nonce| nonce.to_owned().into_boxed_str()),
-            code_challenge: query.code_challenge.to_string().into_boxed_str(),
+            nonce: query.nonce,
+            code_challenge: query.code_challenge,
         }
         .insert(&mut db, auth_code, state.auth_code_ttl)
         .await?;
@@ -149,12 +145,12 @@ pub(crate) async fn get(
 
     let state_id = {
         let backing_state = BackingOauthState {
-            client_id: query.client_id,
-            redirect_uri: Arc::new(redirect_uri.clone()),
-            state: query.state,
-            nonce: query.nonce,
-            code_challenge: query.code_challenge,
-            scope: query.scope,
+            client_id: Arc::from(query.client_id),
+            redirect_uri: Arc::new(redirect_uri),
+            state: query.state.map(Arc::from),
+            nonce: query.nonce.map(Arc::from),
+            code_challenge: Arc::from(query.code_challenge),
+            scope: Arc::from(query.scope),
             browser_id,
             reconsent_for: None,
         };

@@ -21,14 +21,13 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
 use axum_extra::extract::PrivateCookieJar;
-use std::sync::Arc;
 
 #[axum_macros::debug_handler]
 async fn get_session(State(state): State<AppState>, sess: UuidInCookie<SessionCookie>) -> Response {
     #[derive(serde::Serialize)]
     struct SessionInfo {
-        name: Arc<str>,
-        email: Arc<str>,
+        name: Box<str>,
+        email: Box<str>,
     }
 
     if let Some(sess_id) = sess.value
@@ -36,8 +35,8 @@ async fn get_session(State(state): State<AppState>, sess: UuidInCookie<SessionCo
         && let Ok(Some(session)) = crate::model::Session::get(&mut db, sess_id).await
     {
         let mut response = axum::Json(SessionInfo {
-            name: session.name.clone(),
-            email: session.email.clone(),
+            name: session.name,
+            email: session.email,
         })
         .into_response();
         response.headers_mut().insert(

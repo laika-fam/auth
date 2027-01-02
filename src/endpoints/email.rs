@@ -382,7 +382,6 @@ mod submit {
     use hmac::Mac as _;
     use serde::Deserialize;
     use sha2::Sha256;
-    use std::sync::Arc;
 
     const MAX_OTP_ATTEMPTS: i64 = 5;
     const GOOGLE_FREE_SCOPE: &str = "openid email profile";
@@ -724,20 +723,18 @@ mod submit {
         let session = Session {
             user_id: consumed.user_id,
             browser_id: base.browser_id,
-            email: Arc::from(consumed.email),
+            email: consumed.email.into_boxed_str(),
             email_verified: true,
-            name: Arc::from(account_display_name(
-                &consumed.given_name,
-                consumed.family_name.as_deref(),
-            )),
-            given_name: Some(Arc::from(consumed.given_name)),
-            family_name: consumed.family_name.map(Arc::from),
+            name: account_display_name(&consumed.given_name, consumed.family_name.as_deref())
+                .into_boxed_str(),
+            given_name: Some(consumed.given_name.into_boxed_str()),
+            family_name: consumed.family_name.map(String::into_boxed_str),
             picture: None,
             locale: None,
             scope: if let Some((_, backing_state)) = &opt_oauth_state {
-                backing_state.scope.clone()
+                Box::from(backing_state.scope.as_ref())
             } else {
-                Arc::from(GOOGLE_FREE_SCOPE)
+                Box::from(GOOGLE_FREE_SCOPE)
             },
             google_access_token: None,
             has_google_grant: false,

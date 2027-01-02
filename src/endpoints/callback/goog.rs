@@ -81,15 +81,15 @@ pub(crate) fn goog_authorize_url(
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct GoogleUserInfo {
-    pub id: Arc<str>,
-    pub email: Arc<str>,
+    pub id: Box<str>,
+    pub email: Box<str>,
     #[serde(default)]
     pub verified_email: bool,
-    pub name: Arc<str>,
-    pub given_name: Option<Arc<str>>,
-    pub family_name: Option<Arc<str>>,
-    pub picture: Option<Arc<str>>,
-    pub locale: Option<Arc<str>>,
+    pub name: Box<str>,
+    pub given_name: Option<Box<str>>,
+    pub family_name: Option<Box<str>>,
+    pub picture: Option<Box<str>>,
+    pub locale: Option<Box<str>>,
 }
 
 fn non_blank(name: Option<&str>) -> Option<&str> {
@@ -304,7 +304,7 @@ async fn start_session(
     userinfo: GoogleUserInfo,
     tokens: GoogleExchangeResponse,
     got_tokens_at: time::UtcDateTime,
-    scope: Arc<str>,
+    scope: Box<str>,
 ) -> (anyhow::Result<Session>, PrivateCookieJar) {
     let (browser_id, mut cookies) = BrowserId::get_or_create(state, cookies);
 
@@ -662,7 +662,7 @@ async fn finish_callback(
                 cookies = cookies.add(UuidInCookie::<GoogState>::make(state, retry_id));
             }
             CallbackFlow::Oauth(mut backing_state) => {
-                backing_state.reconsent_for = Some(userinfo.id);
+                backing_state.reconsent_for = Some(Arc::from(userinfo.id));
                 let browser_id = backing_state.browser_id;
                 if let Err(e) = backing_state
                     .insert(&mut db, retry_id, state.backing_oauth_state_ttl)
@@ -679,8 +679,8 @@ async fn finish_callback(
     }
 
     let scope = match &flow {
-        CallbackFlow::Standalone { .. } => Arc::from(GOOG_SCOPE),
-        CallbackFlow::Oauth(backing_state) => backing_state.scope.clone(),
+        CallbackFlow::Standalone { .. } => Box::from(GOOG_SCOPE),
+        CallbackFlow::Oauth(backing_state) => Box::from(backing_state.scope.as_ref()),
     };
     let (session, cookies) = start_session(
         state,
