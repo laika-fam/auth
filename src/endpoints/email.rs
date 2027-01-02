@@ -531,7 +531,7 @@ mod submit {
         ))
         .get_result::<bool>(&mut db)
         .await
-        .context("recheck passkey whitelist")?
+        .context("recheck local whitelist")?
         {
             return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
         }

@@ -132,7 +132,7 @@ mod email {
         ))
         .get_result::<bool>(&mut db)
         .await
-        .context("check passkey whitelist")?
+        .context("check local whitelist")?
         {
             return Ok(message(StatusCode::FORBIDDEN, SIGN_IN_UNAVAILABLE));
         }
