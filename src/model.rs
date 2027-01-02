@@ -6,7 +6,7 @@ use diesel::BoolExpressionMethods as _;
 use diesel::ExpressionMethods as _;
 use diesel::OptionalExtension as _;
 use diesel::QueryDsl as _;
-use diesel::SelectableHelper;
+use diesel::SelectableHelper as _;
 use diesel_async::RunQueryDsl as _;
 use jsonwebkey::KeyUse;
 use jsonwebkey::RsaPrivate;
@@ -576,7 +576,7 @@ pub(crate) struct AccessToken {
 }
 
 #[derive(Debug, diesel::HasQuery)]
-#[diesel(table_name = crate::db::schema::access_token)]
+#[diesel(table_name = access_token)]
 struct AccessTokenRow {
     user_id: uuid::Uuid,
     email: String,
@@ -611,7 +611,7 @@ impl AccessTokenRow {
 }
 
 #[derive(Debug, diesel::Insertable)]
-#[diesel(table_name = crate::db::schema::access_token)]
+#[diesel(table_name = access_token)]
 struct AccessTokenInsert<'o> {
     id: uuid::Uuid,
     user_id: uuid::Uuid,
