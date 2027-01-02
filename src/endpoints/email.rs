@@ -245,6 +245,7 @@ pub(super) mod generate {
                     html: &'s str,
                 }
 
+                let token_link = proof_link(&state.issuer, email_token)?;
                 let html = match email_kind {
                     PendingEmailKind::Register => {
                         #[derive(askama::Template)]
@@ -256,7 +257,6 @@ pub(super) mod generate {
                             token_link: &'o str,
                         }
 
-                        let token_link = proof_link(&state.issuer, email_token)?;
                         RegisterTemplate {
                             given_name,
                             issuer: state.issuer.as_str(),
@@ -264,7 +264,6 @@ pub(super) mod generate {
                             token_link: token_link.as_str(),
                         }
                         .render()
-                        .context("create email text")?
                     }
                     PendingEmailKind::SignInOauth | PendingEmailKind::SignInStandalone => {
                         #[derive(askama::Template)]
@@ -276,7 +275,6 @@ pub(super) mod generate {
                             token_link: &'o str,
                         }
 
-                        let token_link = proof_link(&state.issuer, email_token)?;
                         SignInTemplate {
                             given_name,
                             issuer: state.issuer.as_str(),
@@ -284,12 +282,27 @@ pub(super) mod generate {
                             token_link: token_link.as_str(),
                         }
                         .render()
-                        .context("create email text")?
                     }
                     PendingEmailKind::Manage => {
-                        todo!("unsupported email kinds return before send")
+                        #[derive(askama::Template)]
+                        #[template(path = "register.html")]
+                        struct ManageTemplate<'o> {
+                            given_name: &'o str,
+                            issuer: &'o str,
+                            otp: &'o str,
+                            token_link: &'o str,
+                        }
+
+                        ManageTemplate {
+                            given_name,
+                            issuer: state.issuer.as_str(),
+                            otp: &otp,
+                            token_link: token_link.as_str(),
+                        }
+                        .render()
                     }
-                };
+                }
+                .context("create email text")?;
                 let subject = format!(
                     "{}: {}",
                     {
