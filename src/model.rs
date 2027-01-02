@@ -1,5 +1,7 @@
-use crate::db::schema::access_token;
+use crate::db::schema::{access_token, last_proof_time};
 use crate::db::schema::backing_oauth_state;
+use crate::db::schema::session;
+use crate::db::schema::standalone_goog_state;
 use anyhow::Context as _;
 use core::ops::Add as _;
 use diesel::BoolExpressionMethods as _;
@@ -181,7 +183,7 @@ impl BackingOauthState {
 }
 
 #[derive(Debug, diesel::Insertable)]
-#[diesel(table_name = crate::db::schema::standalone_goog_state)]
+#[diesel(table_name = standalone_goog_state)]
 struct StandaloneGoogStateInsert<'o> {
     id: uuid::Uuid,
     reconsent_for: Option<&'o str>,
@@ -194,7 +196,7 @@ pub(crate) async fn insert_standalone_goog_state(
     reconsent_for: Option<&str>,
     ttl: core::time::Duration,
 ) -> anyhow::Result<()> {
-    diesel::insert_into(crate::db::schema::standalone_goog_state::table)
+    diesel::insert_into(standalone_goog_state::table)
         .values(StandaloneGoogStateInsert {
             id,
             reconsent_for,
@@ -210,12 +212,12 @@ pub(crate) async fn get_standalone_goog_state(
     db: &mut diesel_async::AsyncPgConnection,
     id: uuid::Uuid,
 ) -> anyhow::Result<Option<Option<Arc<str>>>> {
-    Ok(crate::db::schema::standalone_goog_state::table
-        .select(crate::db::schema::standalone_goog_state::reconsent_for)
+    Ok(standalone_goog_state::table
+        .select(standalone_goog_state::reconsent_for)
         .filter(
-            crate::db::schema::standalone_goog_state::id
+            standalone_goog_state::id
                 .eq(id)
-                .and(crate::db::schema::standalone_goog_state::expires.ge(diesel::dsl::now)),
+                .and(standalone_goog_state::expires.ge(diesel::dsl::now)),
         )
         .first::<Option<String>>(db)
         .await
@@ -229,13 +231,13 @@ pub(crate) async fn take_standalone_goog_state(
     id: uuid::Uuid,
 ) -> anyhow::Result<Option<Option<Arc<str>>>> {
     Ok(diesel::delete(
-        crate::db::schema::standalone_goog_state::table.filter(
-            crate::db::schema::standalone_goog_state::id
+        standalone_goog_state::table.filter(
+            standalone_goog_state::id
                 .eq(id)
-                .and(crate::db::schema::standalone_goog_state::expires.ge(diesel::dsl::now)),
+                .and(standalone_goog_state::expires.ge(diesel::dsl::now)),
         ),
     )
-    .returning(crate::db::schema::standalone_goog_state::reconsent_for)
+    .returning(standalone_goog_state::reconsent_for)
     .get_result::<Option<String>>(db)
     .await
     .optional()
@@ -261,7 +263,7 @@ pub(crate) struct Session {
 }
 
 #[derive(Debug, diesel::HasQuery)]
-#[diesel(table_name = crate::db::schema::session)]
+#[diesel(table_name = session)]
 struct SessionRow {
     user_id: uuid::Uuid,
     browser_id: uuid::Uuid,
@@ -325,7 +327,7 @@ impl Session {
         id: uuid::Uuid,
         ttl: core::time::Duration,
     ) -> anyhow::Result<()> {
-        diesel::insert_into(crate::db::schema::session::table)
+        diesel::insert_into(session::table)
             .values(SessionInsert {
                 id,
                 user_id: self.user_id.0,
@@ -353,12 +355,12 @@ impl Session {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<Option<Self>> {
-        Ok(crate::db::schema::session::table
+        Ok(session::table
             .select(SessionRow::as_select())
             .filter(
-                crate::db::schema::session::id
+                session::id
                     .eq(id)
-                    .and(crate::db::schema::session::expires.ge(diesel::dsl::now)),
+                    .and(session::expires.ge(diesel::dsl::now)),
             )
             .first::<SessionRow>(db)
             .await
@@ -371,18 +373,16 @@ impl Session {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<()> {
-        diesel::delete(
-            crate::db::schema::session::table.filter(crate::db::schema::session::id.eq(id)),
-        )
-        .execute(db)
-        .await
-        .context("delete session")?;
+        diesel::delete(session::table.filter(session::id.eq(id)))
+            .execute(db)
+            .await
+            .context("delete session")?;
         Ok(())
     }
 }
 
 #[derive(Debug, diesel::Insertable)]
-#[diesel(table_name = crate::db::schema::last_proof_time)]
+#[diesel(table_name = last_proof_time)]
 struct LastProofTimeInsert {
     user_id: uuid::Uuid,
     browser_id: uuid::Uuid,
@@ -398,7 +398,7 @@ pub(crate) async fn insert_last_proof_time(
     ttl: core::time::Duration,
 ) -> anyhow::Result<()> {
     let proved_at = time::OffsetDateTime::from(proved_at);
-    diesel::insert_into(crate::db::schema::last_proof_time::table)
+    diesel::insert_into(last_proof_time::table)
         .values(LastProofTimeInsert {
             user_id,
             browser_id,
