@@ -41,9 +41,6 @@ trim-paths = "all"
 
 [profile.release]
 trim-paths = "all"
-
-[profile.release_extra]
-inherits = "release"
 lto = "fat"
 codegen-units = 1
 debug = "full"
