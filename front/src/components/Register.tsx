@@ -14,27 +14,6 @@ export default function Register() {
     insideOauth ? errorStatus("this can't be done from inside an oauth flow") : undefined,
   );
 
-  const register = async () => {
-    const trimmed = email().trim();
-    setEmail(trimmed);
-    setPending(true);
-    setMessage(progressStatus("registering..."));
-    try {
-      const result = await postForm(
-        "/account/register",
-        new URLSearchParams({ given_name: givenName(), family_name: familyName(), email: trimmed }),
-      );
-      setMessage(result.ok ? successStatus(result.message) : errorStatus(result.message));
-      if (result.ok && result.location) {
-        window.location.assign(result.location);
-      }
-    } catch {
-      setMessage(errorStatus("something went wrong"));
-    } finally {
-      setPending(false);
-    }
-  };
-
   // https://www.unicode.org/reports/tr35/tr35-personNames.html#cldr-person-names
   const SURNAME_FIRST = new Set(["ja", "ko", "vi", "yue", "zh", "hu", "mn", "km", "hmn", "te"]);
 
@@ -87,7 +66,30 @@ export default function Register() {
           method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            void register();
+            void (async () => {
+              const trimmed = email().trim();
+              setEmail(trimmed);
+              setPending(true);
+              setMessage(progressStatus("registering..."));
+              try {
+                const result = await postForm(
+                  "/account/register",
+                  new URLSearchParams({
+                    given_name: givenName(),
+                    family_name: familyName(),
+                    email: trimmed,
+                  }),
+                );
+                setMessage(result.ok ? successStatus(result.message) : errorStatus(result.message));
+                if (result.ok && result.location) {
+                  window.location.assign(result.location);
+                }
+              } catch {
+                setMessage(errorStatus("something went wrong"));
+              } finally {
+                setPending(false);
+              }
+            })();
           }}
         >
           {familyNameFirst ? (

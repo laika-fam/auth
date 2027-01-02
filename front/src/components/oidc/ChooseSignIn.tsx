@@ -31,28 +31,6 @@ export default function ChooseSignIn() {
     })();
   });
 
-  const sendEmail = async () => {
-    const trimmed = email().trim();
-    setEmail(trimmed);
-    setPending(true);
-    setMessage(progressStatus("sending a code..."));
-    try {
-      const result = await postForm(
-        "/oidc/login/choice/email",
-        new URLSearchParams({ email: trimmed, state }),
-      );
-      if (result.ok && result.location) {
-        window.location.assign(result.location);
-        return;
-      }
-      setMessage(errorStatus(result.message ?? "sign-in is not available"));
-    } catch {
-      setMessage(errorStatus("couldn't send that email"));
-    } finally {
-      setPending(false);
-    }
-  };
-
   return (
     <Show when={!waitingForEmail()} fallback={<WaitForEmail />}>
       <div style={{ display: "flex", "flex-direction": "column" }}>
@@ -69,7 +47,27 @@ export default function ChooseSignIn() {
           method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            void sendEmail();
+            void (async () => {
+              const trimmed = email().trim();
+              setEmail(trimmed);
+              setPending(true);
+              setMessage(progressStatus("sending a code..."));
+              try {
+                const result = await postForm(
+                  "/oidc/login/choice/email",
+                  new URLSearchParams({ email: trimmed, state }),
+                );
+                if (result.ok && result.location) {
+                  window.location.assign(result.location);
+                  return;
+                }
+                setMessage(errorStatus(result.message ?? "sign-in is not available"));
+              } catch {
+                setMessage(errorStatus("couldn't send that email"));
+              } finally {
+                setPending(false);
+              }
+            })();
           }}
         >
           <label>
