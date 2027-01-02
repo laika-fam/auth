@@ -107,7 +107,7 @@ async fn post_manage(
         &given_name,
         family_name.as_deref(),
         None,
-        "/manage",
+        "/manage/confirm",
     )
     .await
 }
@@ -159,17 +159,16 @@ pub(super) mod generate {
         backing_oauth_state_id: Option<uuid::Uuid>,
         redirect_to: &'static str,
     ) -> crate::Result<Response> {
-        match (email_kind, backing_oauth_state_id) {
+        if !matches!(
+            (email_kind, backing_oauth_state_id),
             (
                 PendingEmailKind::Register
-                | PendingEmailKind::SignInStandalone
-                | PendingEmailKind::Manage,
+                    | PendingEmailKind::SignInStandalone
+                    | PendingEmailKind::Manage,
                 None,
-            ) => {}
-            (PendingEmailKind::SignInOauth, Some(_)) => {}
-            _ => {
-                return Err(anyhow!("email kind mismatch").into());
-            }
+            ) | (PendingEmailKind::SignInOauth, Some(_))
+        ) {
+            return Err(anyhow!("email kind mismatch").into());
         }
 
         if email_trimmed.len() > 90 {
