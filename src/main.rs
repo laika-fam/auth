@@ -149,8 +149,9 @@ impl Deref for AppState {
 
 #[tokio::main]
 async fn main() {
-    #[expect(clippy::unwrap_used, reason = "setup may panic")]
-    dotenvy::dotenv().unwrap();
+    if let Err(_) = dotenvy::dotenv() {
+        eprintln!("no .env, continuing")
+    };
 
     let app_state = AppState::new().await;
     let app = Router::new()
