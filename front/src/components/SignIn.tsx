@@ -128,7 +128,12 @@ export default function SignIn() {
               </button>
             </label>
           </form>
-          <a href="/register">register an email</a>
+          <div style={{ display: "inline-block" }}>
+            are you new?{" "}
+            <a href="/register">
+              register
+            </a>
+          </div>
         </div>
       </Show>
     </Show>

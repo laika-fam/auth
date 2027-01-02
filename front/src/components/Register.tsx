@@ -78,6 +78,10 @@ export default function Register() {
     <>
       <h1>register</h1>
       <Show when={!insideOauth}>
+        <p>
+          If you believe you should have access, but you do not, please contact the administrator.
+        </p>
+
         <form
           style={{ display: "flex", "flex-direction": "column", gap: "4px" }}
           method="post"
