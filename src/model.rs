@@ -1,5 +1,13 @@
+use crate::db::schema::access_token;
+use crate::db::schema::backing_oauth_state;
 use anyhow::Context as _;
 use core::ops::Add as _;
+use diesel::BoolExpressionMethods as _;
+use diesel::ExpressionMethods as _;
+use diesel::OptionalExtension as _;
+use diesel::QueryDsl as _;
+use diesel::SelectableHelper;
+use diesel_async::RunQueryDsl as _;
 use jsonwebkey::KeyUse;
 use jsonwebkey::RsaPrivate;
 use rand::SeedableRng as _;
@@ -48,10 +56,6 @@ pub(crate) enum AccountProvenance {
     Local,
 }
 
-fn parse_url(value: &str) -> anyhow::Result<url::Url> {
-    url::Url::parse(value).context("parse stored redirect_uri")
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct BackingOauthState {
     pub client_id: Arc<str>,
@@ -66,7 +70,7 @@ pub(crate) struct BackingOauthState {
 }
 
 #[derive(Debug, diesel::HasQuery)]
-#[diesel(table_name = crate::db::schema::backing_oauth_state)]
+#[diesel(table_name = backing_oauth_state)]
 struct BackingOauthStateRow {
     client_id: String,
     redirect_uri: String,
@@ -80,9 +84,10 @@ struct BackingOauthStateRow {
 
 impl BackingOauthStateRow {
     fn into_state(self) -> anyhow::Result<BackingOauthState> {
+        let value = &self.redirect_uri;
         Ok(BackingOauthState {
             client_id: Arc::from(self.client_id),
-            redirect_uri: Arc::new(parse_url(&self.redirect_uri)?),
+            redirect_uri: Arc::new(url::Url::parse(value).context("parse stored redirect_uri")?),
             state: self.state.map(Arc::from),
             nonce: self.nonce.map(Arc::from),
             code_challenge: Arc::from(self.code_challenge),
@@ -94,7 +99,7 @@ impl BackingOauthStateRow {
 }
 
 #[derive(Debug, diesel::Insertable)]
-#[diesel(table_name = crate::db::schema::backing_oauth_state)]
+#[diesel(table_name = backing_oauth_state)]
 struct BackingOauthStateInsert<'o> {
     id: uuid::Uuid,
     client_id: &'o str,
@@ -115,9 +120,7 @@ impl BackingOauthState {
         id: uuid::Uuid,
         ttl: core::time::Duration,
     ) -> anyhow::Result<()> {
-        use diesel_async::RunQueryDsl as _;
-
-        diesel::insert_into(crate::db::schema::backing_oauth_state::table)
+        diesel::insert_into(backing_oauth_state::table)
             .values(BackingOauthStateInsert {
                 id,
                 client_id: &self.client_id,
@@ -140,19 +143,12 @@ impl BackingOauthState {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<Option<Self>> {
-        use diesel::BoolExpressionMethods as _;
-        use diesel::ExpressionMethods as _;
-        use diesel::OptionalExtension as _;
-        use diesel::QueryDsl as _;
-        use diesel::SelectableHelper as _;
-        use diesel_async::RunQueryDsl as _;
-
-        crate::db::schema::backing_oauth_state::table
+        backing_oauth_state::table
             .select(BackingOauthStateRow::as_select())
             .filter(
-                crate::db::schema::backing_oauth_state::id
+                backing_oauth_state::id
                     .eq(id)
-                    .and(crate::db::schema::backing_oauth_state::expires.ge(diesel::dsl::now)),
+                    .and(backing_oauth_state::expires.ge(diesel::dsl::now)),
             )
             .first::<BackingOauthStateRow>(db)
             .await
@@ -166,18 +162,11 @@ impl BackingOauthState {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<Option<Self>> {
-        use diesel::BoolExpressionMethods as _;
-        use diesel::ExpressionMethods as _;
-        use diesel::OptionalExtension as _;
-        use diesel::QueryDsl as _;
-        use diesel::SelectableHelper as _;
-        use diesel_async::RunQueryDsl as _;
-
         diesel::delete(
-            crate::db::schema::backing_oauth_state::table.filter(
-                crate::db::schema::backing_oauth_state::id
+            backing_oauth_state::table.filter(
+                backing_oauth_state::id
                     .eq(id)
-                    .and(crate::db::schema::backing_oauth_state::expires.ge(diesel::dsl::now)),
+                    .and(backing_oauth_state::expires.ge(diesel::dsl::now)),
             ),
         )
         .returning(BackingOauthStateRow::as_select())
@@ -204,8 +193,6 @@ pub(crate) async fn insert_standalone_goog_state(
     reconsent_for: Option<&str>,
     ttl: core::time::Duration,
 ) -> anyhow::Result<()> {
-    use diesel_async::RunQueryDsl as _;
-
     diesel::insert_into(crate::db::schema::standalone_goog_state::table)
         .values(StandaloneGoogStateInsert {
             id,
@@ -222,12 +209,6 @@ pub(crate) async fn get_standalone_goog_state(
     db: &mut diesel_async::AsyncPgConnection,
     id: uuid::Uuid,
 ) -> anyhow::Result<Option<Option<Arc<str>>>> {
-    use diesel::BoolExpressionMethods as _;
-    use diesel::ExpressionMethods as _;
-    use diesel::OptionalExtension as _;
-    use diesel::QueryDsl as _;
-    use diesel_async::RunQueryDsl as _;
-
     Ok(crate::db::schema::standalone_goog_state::table
         .select(crate::db::schema::standalone_goog_state::reconsent_for)
         .filter(
@@ -246,12 +227,6 @@ pub(crate) async fn take_standalone_goog_state(
     db: &mut diesel_async::AsyncPgConnection,
     id: uuid::Uuid,
 ) -> anyhow::Result<Option<Option<Arc<str>>>> {
-    use diesel::BoolExpressionMethods as _;
-    use diesel::ExpressionMethods as _;
-    use diesel::OptionalExtension as _;
-    use diesel::QueryDsl as _;
-    use diesel_async::RunQueryDsl as _;
-
     Ok(diesel::delete(
         crate::db::schema::standalone_goog_state::table.filter(
             crate::db::schema::standalone_goog_state::id
@@ -349,9 +324,6 @@ impl Session {
         id: uuid::Uuid,
         ttl: core::time::Duration,
     ) -> anyhow::Result<()> {
-        use diesel_async::RunQueryDsl as _;
-
-        use core::ops::Add as _;
         diesel::insert_into(crate::db::schema::session::table)
             .values(SessionInsert {
                 id,
@@ -380,13 +352,6 @@ impl Session {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<Option<Self>> {
-        use diesel::BoolExpressionMethods as _;
-        use diesel::ExpressionMethods as _;
-        use diesel::OptionalExtension as _;
-        use diesel::QueryDsl as _;
-        use diesel::SelectableHelper as _;
-        use diesel_async::RunQueryDsl as _;
-
         Ok(crate::db::schema::session::table
             .select(SessionRow::as_select())
             .filter(
@@ -405,10 +370,6 @@ impl Session {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<()> {
-        use diesel::ExpressionMethods as _;
-        use diesel::QueryDsl as _;
-        use diesel_async::RunQueryDsl as _;
-
         diesel::delete(
             crate::db::schema::session::table.filter(crate::db::schema::session::id.eq(id)),
         )
@@ -435,10 +396,6 @@ pub(crate) async fn insert_last_proof_time(
     proved_at: time::UtcDateTime,
     ttl: core::time::Duration,
 ) -> anyhow::Result<()> {
-    use core::ops::Add as _;
-    use diesel::ExpressionMethods as _;
-    use diesel_async::RunQueryDsl as _;
-
     let proved_at = time::OffsetDateTime::from(proved_at);
     diesel::insert_into(crate::db::schema::last_proof_time::table)
         .values(LastProofTimeInsert {
@@ -495,6 +452,7 @@ struct AuthCodeRow {
 
 impl AuthCodeRow {
     fn into_auth_code(self) -> anyhow::Result<AuthCode> {
+        let value = &self.redirect_uri;
         Ok(AuthCode {
             session: SessionRow {
                 user_id: self.user_id,
@@ -513,7 +471,7 @@ impl AuthCodeRow {
             }
             .into_session(),
             client_id: self.client_id.into_boxed_str(),
-            redirect_uri: parse_url(&self.redirect_uri)?,
+            redirect_uri: url::Url::parse(value).context("parse stored redirect_uri")?,
             nonce: self.nonce.map(String::into_boxed_str),
             code_challenge: self.code_challenge.into_boxed_str(),
         })
@@ -551,8 +509,6 @@ impl AuthCode {
         id: uuid::Uuid,
         ttl: core::time::Duration,
     ) -> anyhow::Result<()> {
-        use diesel_async::RunQueryDsl as _;
-
         let session = &self.session;
         diesel::insert_into(crate::db::schema::auth_code::table)
             .values(AuthCodeInsert {
@@ -586,13 +542,6 @@ impl AuthCode {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<Option<Self>> {
-        use diesel::BoolExpressionMethods as _;
-        use diesel::ExpressionMethods as _;
-        use diesel::OptionalExtension as _;
-        use diesel::QueryDsl as _;
-        use diesel::SelectableHelper as _;
-        use diesel_async::RunQueryDsl as _;
-
         diesel::delete(
             crate::db::schema::auth_code::table.filter(
                 crate::db::schema::auth_code::id
@@ -684,9 +633,7 @@ impl AccessToken {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<()> {
-        use diesel_async::RunQueryDsl as _;
-
-        diesel::insert_into(crate::db::schema::access_token::table)
+        diesel::insert_into(access_token::table)
             .values(AccessTokenInsert {
                 id,
                 user_id: self.user_id.0,
@@ -711,15 +658,9 @@ impl AccessToken {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<Option<Self>> {
-        use diesel::ExpressionMethods as _;
-        use diesel::OptionalExtension as _;
-        use diesel::QueryDsl as _;
-        use diesel::SelectableHelper as _;
-        use diesel_async::RunQueryDsl as _;
-
-        Ok(crate::db::schema::access_token::table
+        Ok(access_token::table
             .select(AccessTokenRow::as_select())
-            .filter(crate::db::schema::access_token::id.eq(id))
+            .filter(access_token::id.eq(id))
             .first::<AccessTokenRow>(db)
             .await
             .optional()
@@ -731,17 +672,10 @@ impl AccessToken {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<()> {
-        use diesel::ExpressionMethods as _;
-        use diesel::QueryDsl as _;
-        use diesel_async::RunQueryDsl as _;
-
-        diesel::delete(
-            crate::db::schema::access_token::table
-                .filter(crate::db::schema::access_token::id.eq(id)),
-        )
-        .execute(db)
-        .await
-        .context("delete access token")?;
+        diesel::delete(access_token::table.filter(access_token::id.eq(id)))
+            .execute(db)
+            .await
+            .context("delete access token")?;
         Ok(())
     }
 }
