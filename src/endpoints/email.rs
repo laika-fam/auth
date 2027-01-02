@@ -157,7 +157,7 @@ pub(super) mod generate {
         given_name: &str,
         family_name: Option<&str>,
         backing_oauth_state_id: Option<uuid::Uuid>,
-        redirect_to: &'static str,
+        waiting_page: &'static str,
     ) -> crate::Result<Response> {
         if !matches!(
             (email_kind, backing_oauth_state_id),
@@ -381,7 +381,7 @@ pub(super) mod generate {
         drop(db);
         cookies = cookies.add(UuidInCookie::<PendingEmailId>::make(state, email_id));
 
-        Ok(found_redirect(redirect_to, Some(cookies)))
+        Ok(found_redirect(waiting_page, Some(cookies)))
     }
 }
 
