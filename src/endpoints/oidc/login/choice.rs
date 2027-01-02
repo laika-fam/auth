@@ -9,6 +9,7 @@ mod goog {
     use crate::endpoints::cookie::UuidInCookie;
     use crate::endpoints::response::found_redirect;
     use crate::endpoints::same_origin;
+    use crate::model::BackingOauthState;
     use axum::Form;
     use axum::extract::State;
     use axum::http::HeaderMap;
@@ -17,7 +18,6 @@ mod goog {
     use axum_extra::extract::PrivateCookieJar;
     use reqwest::StatusCode;
     use serde::Deserialize;
-    use crate::model::BackingOauthState;
 
     #[derive(Debug, Deserialize)]
     pub(super) struct GoogForm {
@@ -37,8 +37,7 @@ mod goog {
         let Ok(mut db) = state.db_pool.get().await else {
             return (StatusCode::INTERNAL_SERVER_ERROR, "db down?").into_response();
         };
-        let Ok(backing_state) = BackingOauthState::get(&mut db, form.state).await
-        else {
+        let Ok(backing_state) = BackingOauthState::get(&mut db, form.state).await else {
             return (StatusCode::INTERNAL_SERVER_ERROR, "db down?").into_response();
         };
         drop(db);
@@ -67,6 +66,7 @@ mod email {
     use crate::endpoints::oidc::oauth_email_allowed;
     use crate::endpoints::response::message;
     use crate::endpoints::same_origin;
+    use crate::model::BackingOauthState;
     use anyhow::Context as _;
     use axum::Form;
     use axum::extract::State;
@@ -80,7 +80,6 @@ mod email {
     use diesel::dsl::exists;
     use diesel_async::RunQueryDsl as _;
     use serde::Deserialize;
-    use crate::model::BackingOauthState;
 
     const SIGN_IN_UNAVAILABLE: &str = "sign-in is not available";
     const UNKNOWN_STATE: &str = "i don't recognize that state";
@@ -103,8 +102,7 @@ mod email {
         }
 
         let mut db = state.db_pool.get().await.context("db down?")?;
-        let Some(backing_state) = BackingOauthState::get(&mut db, form.state).await?
-        else {
+        let Some(backing_state) = BackingOauthState::get(&mut db, form.state).await? else {
             return Ok(message(StatusCode::BAD_REQUEST, UNKNOWN_STATE));
         };
         if backing_state.reconsent_for.is_some()
