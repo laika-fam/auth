@@ -706,18 +706,9 @@ async fn finish_callback(
         Ok(d) => d,
         Err(e) => return Err((e, Box::new(cookies))),
     };
-    if let Err(e) = (AuthCode {
-        session,
-        client_id: backing_state.client_id.to_string().into_boxed_str(),
-        redirect_uri: (*backing_state.redirect_uri).clone(),
-        nonce: backing_state
-            .nonce
-            .as_deref()
-            .map(|nonce| nonce.to_owned().into_boxed_str()),
-        code_challenge: backing_state.code_challenge.to_string().into_boxed_str(),
-    })
-    .insert(&mut db, auth_code_id, state.auth_code_ttl)
-    .await
+    if let Err(e) = AuthCode::new(session, &backing_state)
+        .insert(&mut db, auth_code_id, state.auth_code_ttl)
+        .await
     {
         return Err((e, Box::new(cookies)));
     }

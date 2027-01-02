@@ -112,11 +112,7 @@ pub(super) async fn oauth_email_allowed(
         .await
         .context("check whitelist")?;
 
-    #[expect(
-        clippy::unwrap_used,
-        reason = "if you have this many groups you are insane"
-    )]
-    Ok(matched == i64::try_from(client.groups.len()).unwrap())
+    Ok(matched == (client.groups.len() as u64).cast_signed())
 }
 
 pub(super) fn any_client_allows<G>(groups: &[G]) -> bool
