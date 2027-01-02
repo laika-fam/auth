@@ -1,5 +1,6 @@
-use crate::db::schema::{access_token, last_proof_time};
+use crate::db::schema::access_token;
 use crate::db::schema::backing_oauth_state;
+use crate::db::schema::last_proof_time;
 use crate::db::schema::session;
 use crate::db::schema::standalone_goog_state;
 use anyhow::Context as _;
@@ -405,10 +406,7 @@ pub(crate) async fn insert_last_proof_time(
             proved_at,
             expires: proved_at.add(ttl),
         })
-        .on_conflict((
-            last_proof_time::user_id,
-            last_proof_time::browser_id,
-        ))
+        .on_conflict((last_proof_time::user_id, last_proof_time::browser_id))
         .do_update()
         .set((
             last_proof_time::proved_at.eq(proved_at),

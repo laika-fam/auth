@@ -2,13 +2,13 @@ use crate::AppState;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
+use crate::model::Session;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::response::AppendHeaders;
 use axum::response::IntoResponse;
 use axum_extra::extract::PrivateCookieJar;
-use crate::model::Session;
 
 #[axum_macros::debug_handler]
 pub(crate) async fn post(

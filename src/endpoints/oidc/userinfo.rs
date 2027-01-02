@@ -1,4 +1,5 @@
 use crate::AppState;
+use crate::model::AccessToken;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::http::Response;
@@ -8,7 +9,6 @@ use axum_extra::TypedHeader;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
 use serde::Serialize;
-use crate::model::AccessToken;
 
 fn invalid_token() -> Response<axum::body::Body> {
     let mut response = StatusCode::UNAUTHORIZED.into_response();

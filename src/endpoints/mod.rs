@@ -165,10 +165,7 @@ mod cookie {
         }
 
         pub fn make(state: &AppState, id: uuid::Uuid) -> Cookie<'static> {
-            make_base::<C>(
-                state,
-                Cow::Owned(id.simple().to_string()),
-            )
+            make_base::<C>(state, Cow::Owned(id.simple().to_string()))
         }
 
         pub fn remove(state: &AppState) -> Cookie<'static> {
