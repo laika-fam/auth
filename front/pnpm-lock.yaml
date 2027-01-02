@@ -178,6 +178,9 @@ importers:
       astro:
         specifier: 7.5.2
         version: 7.5.2(@azure/identity@4.13.1)(@types/node@25.6.0)(esbuild@0.27.7)(jiti@2.6.1)(yaml@2.9.1)
+      claustrum:
+        specifier: ^0.8.0
+        version: 0.8.0
       dotenv-cli:
         specifier: 11.1.0
         version: 11.1.0
@@ -1612,6 +1615,9 @@ packages:
   ci-info@4.5.0:
     resolution: {integrity: sha512-d1uM8k5UZEyPza1n/MG3ko8nKupKN0KJpFsipgPcgaCCvV+IqIfJ+NzTjetlLM+UcXZx3+cLrNr76+eAO7G1Mw==}
     engines: {node: '>=8'}
+
+  claustrum@0.8.0:
+    resolution: {integrity: sha512-ZZzUgWLfmyieQak4qS+VluiTndEXfLz7PgWWf0I1mCBGL6JlV+DCN1nkwPoRE58Ld2Inhzassz7/4gR40sNYnQ==}
 
   cliui@9.0.1:
     resolution: {integrity: sha512-k7ndgKhwoQveBL+/1tqGJYNz097I7WOvwbmmU2AR5+magtbjPWQTS1C5vzGkBC8Ym8UWRzfKUzUUqFLypY4Q+w==}
@@ -4040,6 +4046,8 @@ snapshots:
       readdirp: 5.0.0
 
   ci-info@4.5.0: {}
+
+  claustrum@0.8.0: {}
 
   cliui@9.0.1:
     dependencies:

@@ -1,0 +1,19 @@
+<p>
+    Hello {{given_name}},
+</p>
+<p>
+    You are receiving this email because someone is attempting to manage your account at <a href="{{issuer}}">{{issuer}}</a>.
+    If you take action on this email, the initiator will be able to edit your account, including your information and, importantly, sign-in information such as your registered passkeys.
+    <strong>This is a significant authorization to grant</strong>.
+    If you initiated this request, please do one of the following to continue:
+</p>
+
+<ol>
+    <li>Enter the following code on the page: <pre style="display: inline;">{{otp}}</pre></li>
+    <li>Or, click this link in the same browser session as the registration page: <a href="{{token_link}}">{{token_link}}</a></li>
+</ol>
+
+<p>
+    If you did not initiate this request, you may ignore it, and it will expire.
+    No action will occur.
+</p>

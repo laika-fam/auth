@@ -63,6 +63,11 @@ async fn get_email(
     .into_response())
 }
 
+#[axum_macros::debug_handler]
+async fn post_manage() -> impl IntoResponse {
+    core::future::ready("todo").await
+}
+
 pub(super) mod generate {
     use crate::AppState;
     use crate::PooledAsyncPgConnection;
@@ -96,58 +101,6 @@ pub(super) mod generate {
         issuer
             .join(&format!("/email/link?token={}", token.simple()))
             .context("link in email is valid URL")
-    }
-
-    fn register_email_body(
-        issuer: &url::Url,
-        given_name: &str,
-        otp: &str,
-        token: uuid::Uuid,
-    ) -> anyhow::Result<String> {
-        #[derive(askama::Template)]
-        #[template(path = "register.html")]
-        struct RegisterTemplate<'o> {
-            given_name: &'o str,
-            issuer: &'o str,
-            otp: &'o str,
-            token_link: &'o str,
-        }
-
-        let token_link = proof_link(issuer, token)?;
-        RegisterTemplate {
-            given_name,
-            issuer: issuer.as_str(),
-            otp,
-            token_link: token_link.as_str(),
-        }
-        .render()
-        .context("create email text")
-    }
-
-    fn sign_in_email_body(
-        issuer: &url::Url,
-        given_name: &str,
-        otp: &str,
-        token: uuid::Uuid,
-    ) -> anyhow::Result<String> {
-        #[derive(askama::Template)]
-        #[template(path = "sign_in.html")]
-        struct SignInTemplate<'o> {
-            given_name: &'o str,
-            issuer: &'o str,
-            otp: &'o str,
-            token_link: &'o str,
-        }
-
-        let token_link = proof_link(issuer, token)?;
-        SignInTemplate {
-            given_name,
-            issuer: issuer.as_str(),
-            otp,
-            token_link: token_link.as_str(),
-        }
-        .render()
-        .context("create email text")
     }
 
     #[expect(clippy::too_many_arguments, reason = "complex function, deal with it")]
@@ -284,13 +237,47 @@ pub(super) mod generate {
 
                 let html = match email_kind {
                     PendingEmailKind::Register => {
-                        register_email_body(&state.issuer, given_name, &otp, email_token)?
+                        #[derive(askama::Template)]
+                        #[template(path = "register.html")]
+                        struct RegisterTemplate<'o> {
+                            given_name: &'o str,
+                            issuer: &'o str,
+                            otp: &'o str,
+                            token_link: &'o str,
+                        }
+
+                        let token_link = proof_link(&state.issuer, email_token)?;
+                        RegisterTemplate {
+                            given_name,
+                            issuer: state.issuer.as_str(),
+                            otp: &otp,
+                            token_link: token_link.as_str(),
+                        }
+                        .render()
+                        .context("create email text")?
                     }
                     PendingEmailKind::SignInOauth | PendingEmailKind::SignInStandalone => {
-                        sign_in_email_body(&state.issuer, given_name, &otp, email_token)?
+                        #[derive(askama::Template)]
+                        #[template(path = "sign_in.html")]
+                        struct SignInTemplate<'o> {
+                            given_name: &'o str,
+                            issuer: &'o str,
+                            otp: &'o str,
+                            token_link: &'o str,
+                        }
+
+                        let token_link = proof_link(&state.issuer, email_token)?;
+                        SignInTemplate {
+                            given_name,
+                            issuer: state.issuer.as_str(),
+                            otp: &otp,
+                            token_link: token_link.as_str(),
+                        }
+                        .render()
+                        .context("create email text")?
                     }
                     PendingEmailKind::Manage => {
-                        unreachable!("unsupported email kinds return before send")
+                        todo!("unsupported email kinds return before send")
                     }
                 };
                 let subject = format!(
@@ -877,6 +864,7 @@ mod submit {
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(get_email))
+        .route("/manage", post(post_manage))
         .route("/otp", post(submit::post_otp))
         .route("/link/submit", post(submit::post_link))
 }

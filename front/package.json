@@ -19,6 +19,7 @@
     "@astrojs/solid-js": "8.0.1",
     "@solidjs/web": "2.0.6",
     "astro": "7.5.2",
+    "claustrum": "^0.8.0",
     "dotenv-cli": "11.1.0",
     "lefthook": "2.1.9",
     "shiki": "4.6.1",

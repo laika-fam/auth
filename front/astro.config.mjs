@@ -10,6 +10,7 @@ const REDIRECTS = [
   "logout",
   "account/",
   "email(?!/link/?(?:\\?|$))",
+  "manage/status"
 ];
 
 // https://astro.build/config

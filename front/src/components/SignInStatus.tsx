@@ -4,7 +4,7 @@ import { postForm } from "../scripts/lib.ts";
 import { SessionContext, SessionProvider } from "./Session.tsx";
 import Status, { errorStatus, progressStatus, type StatusMessage } from "./Status";
 
-export default function SignOut() {
+export default function SignInStatus() {
   return (
     <SessionProvider>
       <SignOutPanel />
@@ -21,9 +21,8 @@ function SignOutPanel() {
       <Show when={page?.session()}>
         {(current) => (
           <section>
-            <p>
-              signed in as {current().name} {`<${current().email}>`}
-            </p>
+            signed in as {current().name} {`<${current().email}>`}
+            <br />
             <button
               type="button"
               onClick={() => {
