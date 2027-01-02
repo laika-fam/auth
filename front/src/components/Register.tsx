@@ -1,6 +1,6 @@
 import { createSignal, Show } from "solid-js";
 
-import { postForm } from "../scripts/account";
+import { postForm } from "../scripts/lib.ts";
 import Status, { errorStatus, progressStatus, type StatusMessage, successStatus } from "./Status";
 
 export default function Register() {

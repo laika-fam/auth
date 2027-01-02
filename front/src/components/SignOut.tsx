@@ -1,6 +1,6 @@
-import { createSignal, onSettled, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 
-import { type AccountSession, currentSession, postForm, reloadOnRestore } from "../scripts/account";
+import { type AccountSession, loadSession, postForm, reloadOnRestore } from "../scripts/lib.ts";
 import Status, { errorStatus, progressStatus, type StatusMessage } from "./Status";
 
 export default function SignOut() {
@@ -10,20 +10,13 @@ export default function SignOut() {
   );
 
   reloadOnRestore();
-  onSettled(() => {
-    void (async () => {
-      try {
-        const current = await currentSession();
-        if (!current) {
-          window.location.replace("/sign-in");
-          return;
-        }
-        setSession(current);
-        setMessage(undefined);
-      } catch {
-        setMessage(errorStatus("couldn't load your session"));
-      }
-    })();
+  loadSession({
+    onSession: (s) => {
+      setSession(s);
+      setMessage(undefined);
+    },
+    onMissing: () => window.location.replace("/sign-in"),
+    onError: () => setMessage(errorStatus("couldn't load your session")),
   });
 
   return (

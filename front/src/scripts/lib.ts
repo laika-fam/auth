@@ -45,3 +45,23 @@ export function reloadOnRestore() {
     return () => window.removeEventListener("pageshow", onPageShow);
   });
 }
+
+export function loadSession(handlers: {
+  onSession: (session: AccountSession) => void;
+  onMissing: () => void;
+  onError: () => void;
+}) {
+  onSettled(() => {
+    void (async () => {
+      try {
+        const current = await currentSession();
+        if (!current) {
+          return handlers.onMissing();
+        }
+        handlers.onSession(current);
+      } catch {
+        handlers.onError();
+      }
+    })();
+  });
+}

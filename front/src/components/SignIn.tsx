@@ -1,6 +1,6 @@
 import { createSignal, onSettled, Show } from "solid-js";
 
-import { currentSession, postForm, reloadOnRestore } from "../scripts/account";
+import { currentSession, postForm, reloadOnRestore } from "../scripts/lib.ts";
 import Status, { errorStatus, progressStatus, type StatusMessage, successStatus } from "./Status";
 import WaitForEmail from "./WaitForEmail";
 

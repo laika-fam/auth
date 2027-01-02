@@ -1,6 +1,6 @@
 import { createSignal, onSettled } from "solid-js";
 
-import { postForm, reloadOnRestore } from "../scripts/account.ts";
+import { postForm, reloadOnRestore } from "../scripts/lib.ts";
 import Status, {
   errorStatus,
   progressStatus,
