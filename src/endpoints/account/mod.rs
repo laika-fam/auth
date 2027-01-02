@@ -28,11 +28,11 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
 use axum_extra::extract::PrivateCookieJar;
-use diesel::ExpressionMethods;
-use diesel::OptionalExtension;
-use diesel::QueryDsl;
+use diesel::ExpressionMethods as _;
+use diesel::OptionalExtension as _;
+use diesel::QueryDsl as _;
 use diesel::dsl::exists;
-use diesel_async::RunQueryDsl;
+use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 
 #[axum_macros::debug_handler]
