@@ -1,6 +1,5 @@
 use crate::AppState;
 use crate::EXTREMELY_LOUD_INCORRECT_BUZZER;
-use crate::PooledAsyncPgConnection;
 use crate::db::find_or_create_user;
 use crate::db::schema::google_grant;
 use crate::db::schema::user_;
@@ -34,7 +33,7 @@ use diesel::ExpressionMethods as _;
 use diesel::Insertable;
 use diesel::OptionalExtension as _;
 use diesel::QueryDsl as _;
-use diesel_async::RunQueryDsl as _;
+use diesel_async::{AsyncPgConnection, RunQueryDsl as _};
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -205,7 +204,7 @@ fn covers_goog_scope(scope: &str) -> bool {
 
 async fn ensure_grant(
     state: &AppState,
-    mut db: PooledAsyncPgConnection,
+    db: &mut AsyncPgConnection,
     user_id: uuid::Uuid,
     issued_token: Option<&str>,
     issued_scope: Option<&str>,
@@ -236,7 +235,7 @@ async fn ensure_grant(
                 google_grant::refresh_token.eq(refresh_token),
                 google_grant::scope.eq(&scope),
             ))
-            .execute(&mut db)
+            .execute(db)
             .await
             .context("store goog grant")?;
         return Ok(true);
@@ -245,11 +244,10 @@ async fn ensure_grant(
     let stored = google_grant::table
         .select((google_grant::refresh_token, google_grant::scope))
         .filter(google_grant::user_id.eq(user_id))
-        .first::<(Option<String>, String)>(&mut db)
+        .first::<(Option<String>, String)>(db)
         .await
         .optional()
         .context("load goog grant")?;
-    drop(db);
 
     let Some((Some(refresh_token), stored_scope)) = stored else {
         return Ok(false);
@@ -267,7 +265,6 @@ async fn ensure_grant(
         return Ok(covers_goog_scope(&normalize_scopes(&stored_scope)));
     };
     if granted != stored_scope {
-        let mut db = state.db_pool.get().await.context("db down?")?;
         diesel::update(
             google_grant::table.filter(
                 google_grant::user_id
@@ -276,7 +273,7 @@ async fn ensure_grant(
             ),
         )
         .set(google_grant::scope.eq(&granted))
-        .execute(&mut db)
+        .execute(db)
         .await
         .context("update goog grant scope")?;
     }
@@ -622,7 +619,7 @@ async fn finish_callback(
 
     if !match ensure_grant(
         state,
-        db,
+        &mut db,
         user_id.0,
         tokens.refresh_token.as_deref(),
         tokens.scope.as_deref(),
@@ -643,10 +640,7 @@ async fn finish_callback(
         }
         let retry_id = uuid::Uuid::new_v4();
         let url = goog_authorize_url(state, retry_id, Some(&userinfo.id));
-        let mut db = match state.db_pool.get().await.context("db down?") {
-            Ok(d) => d,
-            Err(e) => return Err((e, Box::new(cookies))),
-        };
+
         match flow {
             CallbackFlow::Standalone { .. } => {
                 if let Err(e) = crate::model::insert_standalone_goog_state(
@@ -674,7 +668,7 @@ async fn finish_callback(
                 cookies = cookies.add(UuidInCookie::<BrowserId>::make(state, browser_id));
             }
         }
-        drop(db);
+
         return Ok(found_redirect(String::from(url), Some(cookies)));
     }
 
@@ -702,10 +696,7 @@ async fn finish_callback(
     };
 
     let auth_code_id = uuid::Uuid::new_v4();
-    let mut db = match state.db_pool.get().await.context("db down?") {
-        Ok(d) => d,
-        Err(e) => return Err((e, Box::new(cookies))),
-    };
+
     if let Err(e) = AuthCode::new(session, &backing_state)
         .insert(&mut db, auth_code_id, state.auth_code_ttl)
         .await
