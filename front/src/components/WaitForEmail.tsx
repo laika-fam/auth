@@ -16,30 +16,76 @@ type PendingEmail = {
   successfully_consumed: boolean;
 };
 
+const NO_PENDING_EMAIL =
+  "you have no pending email, or it was already answered, or it may have expired";
+
 export default function WaitForEmail() {
   const [pendingEmail, setPendingEmail] = createSignal<PendingEmail | undefined>();
   const [otp, setOtp] = createSignal("");
   const [pending, setPending] = createSignal(false);
+  const [continuingOauth, setContinuingOauth] = createSignal(false);
   const [message, setMessage] = createSignal<StatusMessage | undefined>(
     progressStatus("checking for pending email..."),
   );
 
+  const continueOauth = () => {
+    const form = document.createElement("form");
+    form.method = "post";
+    form.action = "/email/continue";
+    document.body.append(form);
+    form.submit();
+  };
+
   reloadOnRestore();
   onSettled(() => {
-    void (async () => {
-      try {
-        const response = await fetch("/email", { cache: "no-store" });
-        if (response.ok) {
-          setMessage(successStatus(""));
-          setPendingEmail(await response.json());
-        } else {
-          const { message } = await response.json();
-          setMessage(errorStatus(message));
+    let stopped = false;
+    let timer: number | undefined;
+
+    const loadPendingEmail = async () => {
+      const response = await fetch("/email", { cache: "no-store" });
+      if (response.ok) {
+        const pending = (await response.json()) as PendingEmail;
+        if (stopped) {
+          return;
         }
-      } catch {
+        setPendingEmail(pending);
+        if (pending.kind === "sign-in-oauth" && pending.successfully_consumed) {
+          setContinuingOauth(true);
+          setMessage(successStatus("email confirmed. continuing sign-in..."));
+          continueOauth();
+          return;
+        }
+        setMessage(successStatus(""));
+        if (pending.kind === "sign-in-oauth") {
+          timer = window.setTimeout(() => {
+            void loadPendingEmail().catch(() => {
+              if (!stopped) {
+                setMessage(errorStatus("couldn't ask about pending email"));
+              }
+            });
+          }, 1500);
+        }
+        return;
+      }
+      const { message } = (await response.json()) as { message?: string };
+      if (!stopped) {
+        setPendingEmail(undefined);
+        setMessage(errorStatus(message ?? NO_PENDING_EMAIL));
+      }
+    };
+
+    void loadPendingEmail().catch(() => {
+      if (!stopped) {
         setMessage(errorStatus("couldn't ask about pending email"));
       }
-    })();
+    });
+
+    return () => {
+      stopped = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
   });
 
   const VERB = {
@@ -60,7 +106,7 @@ export default function WaitForEmail() {
   return (
     <>
       <Status message={message()} />
-      <Show when={pendingEmail()}>
+      <Show when={pendingEmail() && !continuingOauth()}>
         <p>
           Check <strong>{pendingEmail()?.email}</strong> for an email to confirm your{" "}
           {VERB[pendingEmail()?.kind ?? ""]}. Then do one of the following:

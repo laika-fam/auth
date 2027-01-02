@@ -27,26 +27,36 @@ async fn get_email(
 ) -> crate::Result<impl IntoResponse> {
     let mut db = state.db_pool.get().await.context("db down?")?;
 
-    const NOT_FOUND_MESSAGE: &str = "you have no pending email, or it was already answered";
+    const NOT_FOUND_MESSAGE: &str =
+        "you have no pending email, or it was already answered, or it may have expired";
 
     let email_id = email_id
         .value
         .context(NOT_FOUND_MESSAGE)
         .with_status_code(StatusCode::UNAUTHORIZED)?;
 
-    let (email, kind, successfully_consumed) = pending_email::table
+    let (email, kind, successfully_consumed, expired) = pending_email::table
         .select((
             pending_email::email,
             pending_email::kind,
             pending_email::successfully_consumed,
+            pending_email::expires.lt(diesel::dsl::now),
         ))
         .filter(pending_email::id.eq(email_id))
-        .get_result::<(String, PendingEmailKind, bool)>(&mut db)
+        .get_result::<(String, PendingEmailKind, bool, bool)>(&mut db)
         .await
         .optional()
         .context("db call failed")?
         .context(NOT_FOUND_MESSAGE)
         .with_status_code(StatusCode::UNAUTHORIZED)?;
+
+    if expired {
+        diesel::delete(pending_email::table.filter(pending_email::id.eq(email_id)))
+            .execute(&mut db)
+            .await
+            .context("delete expired pending email")?;
+        return Err(anyhow::anyhow!(NOT_FOUND_MESSAGE)).with_status_code(StatusCode::UNAUTHORIZED);
+    }
 
     #[derive(Debug, Serialize)]
     struct GetEmailResponse<'o> {
@@ -859,6 +869,183 @@ mod submit {
         )
         .await
     }
+
+    #[axum_macros::debug_handler]
+    pub(super) async fn post_continue(
+        State(state): State<AppState>,
+        _: SameOrigin,
+        mut cookies: PrivateCookieJar,
+        email_id: UuidInCookie<PendingEmailId>,
+        browser_id: UuidInCookie<BrowserId>,
+    ) -> crate::Result<impl IntoResponse> {
+        const NOT_FOUND_MESSAGE: &str =
+            "you have no pending email, or it was already answered, or it may have expired";
+        const OAUTH_EXPIRED: &str = "this oauth login has expired, start again";
+
+        let email_id = email_id
+            .value
+            .context(NOT_FOUND_MESSAGE)
+            .with_status_code(StatusCode::UNAUTHORIZED)?;
+
+        let mut db = state.db_pool.get().await.context("db down?")?;
+
+        let Some(base) = pending_email::table
+            .select(PendingEmailBaseSelect::as_select())
+            .filter(pending_email::id.eq(email_id))
+            .get_result::<PendingEmailBaseSelect>(&mut db)
+            .await
+            .optional()
+            .context("cannot query db")?
+        else {
+            return Ok(message(StatusCode::UNAUTHORIZED, NOT_FOUND_MESSAGE));
+        };
+
+        if Some(base.browser_id) != browser_id.value {
+            return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
+        }
+
+        if base.expired {
+            delete_pending_email(&mut db, email_id).await?;
+            return Ok(message(StatusCode::UNAUTHORIZED, NOT_FOUND_MESSAGE));
+        }
+
+        if base.kind != PendingEmailKind::SignInOauth {
+            return Ok(message(
+                StatusCode::BAD_REQUEST,
+                "this email confirmation does not continue an oauth login",
+            ));
+        }
+
+        if !base.successfully_consumed {
+            return Ok(message(
+                StatusCode::CONFLICT,
+                "this email has not been confirmed yet",
+            ));
+        }
+
+        let Some(oauth_state_id) = base.backing_oauth_state_id else {
+            return Ok(message(StatusCode::BAD_REQUEST, "where'd your state go?"));
+        };
+        let Some(backing_state) =
+            crate::model::BackingOauthState::get(&mut db, oauth_state_id).await?
+        else {
+            delete_pending_email(&mut db, email_id).await?;
+            return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
+        };
+        if browser_id.value != Some(backing_state.browser_id) {
+            return Ok(message(StatusCode::FORBIDDEN, "nice csrf"));
+        }
+
+        if !diesel::select(exists(
+            local_whitelist::table.filter(local_whitelist::email.eq(&base.email)),
+        ))
+        .get_result::<bool>(&mut db)
+        .await
+        .context("recheck local whitelist")?
+        {
+            return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
+        }
+
+        let Some((user_id, given_name, family_name)) = user_::table
+            .select((user_::id, user_::given_name, user_::family_name))
+            .filter(user_::email.eq(&base.email))
+            .get_result::<(uuid::Uuid, String, Option<String>)>(&mut db)
+            .await
+            .optional()
+            .context("recheck user")?
+        else {
+            return Ok(message(
+                StatusCode::BAD_REQUEST,
+                "there is no user account by this email (was it deleted?)",
+            ));
+        };
+
+        if !oauth_email_allowed(&mut db, &backing_state.client_id, &base.email).await? {
+            return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
+        }
+
+        let deleted = diesel::delete(
+            pending_email::table.filter(
+                pending_email::id
+                    .eq(email_id)
+                    .and(pending_email::successfully_consumed.eq(true)),
+            ),
+        )
+        .execute(&mut db)
+        .await
+        .context("delete retained oauth login proof")?;
+        if deleted == 0 {
+            return Ok(message(
+                StatusCode::CONFLICT,
+                "someone has already consumed this email",
+            ));
+        }
+
+        let Some(backing_state) =
+            crate::model::BackingOauthState::take(&mut db, oauth_state_id).await?
+        else {
+            return Ok(message(StatusCode::BAD_REQUEST, OAUTH_EXPIRED));
+        };
+
+        let session_id = uuid::Uuid::new_v4();
+        let session = Session {
+            user_id: UserId(user_id),
+            browser_id: base.browser_id,
+            email: base.email.into_boxed_str(),
+            email_verified: true,
+            name: account_display_name(&given_name, family_name.as_deref()).into_boxed_str(),
+            given_name: Some(given_name.into_boxed_str()),
+            family_name: family_name.map(String::into_boxed_str),
+            picture: None,
+            locale: None,
+            scope: Box::from(backing_state.scope.as_ref()),
+            google_access_token: None,
+            has_google_grant: false,
+            google_token_expiry: None,
+        };
+
+        crate::model::insert_last_proof_time(
+            &mut db,
+            session.user_id.0,
+            base.browser_id,
+            time::UtcDateTime::now(),
+            state.time_to_next_proof,
+        )
+        .await?;
+        session
+            .insert(&mut db, session_id, state.session_ttl)
+            .await?;
+
+        let auth_code_id = uuid::Uuid::new_v4();
+        AuthCode {
+            session,
+            client_id: backing_state.client_id.to_string().into_boxed_str(),
+            redirect_uri: (*backing_state.redirect_uri).clone(),
+            nonce: backing_state
+                .nonce
+                .as_deref()
+                .map(|nonce| nonce.to_owned().into_boxed_str()),
+            code_challenge: backing_state.code_challenge.to_string().into_boxed_str(),
+        }
+        .insert(&mut db, auth_code_id, state.auth_code_ttl)
+        .await?;
+        drop(db);
+
+        let mut cookie = UuidInCookie::<SessionCookie>::make(&state, session_id);
+        cookie.set_expires(time::OffsetDateTime::now_utc().add(state.session_ttl));
+        cookies = cookies.add(cookie);
+        cookies = cookies.remove(UuidInCookie::<PendingEmailId>::remove(&state));
+
+        let mut redirect_url = (*backing_state.redirect_uri).clone();
+        {
+            let mut query_pairs = redirect_url.query_pairs_mut();
+            query_pairs.append_pair("code", SimpleUuidBuf::from(auth_code_id).as_ref());
+            if let Some(passed_state) = backing_state.state {
+                query_pairs.append_pair("state", &passed_state);
+            }
+        }
+        Ok(found_redirect(String::from(redirect_url), Some(cookies)))
+    }
 }
 
 pub(crate) fn router() -> Router<AppState> {
@@ -867,4 +1054,5 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/manage", post(post_manage))
         .route("/otp", post(submit::post_otp))
         .route("/link/submit", post(submit::post_link))
+        .route("/continue", post(submit::post_continue))
 }
