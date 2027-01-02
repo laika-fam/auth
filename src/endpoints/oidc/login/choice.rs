@@ -2,11 +2,14 @@ use crate::AppState;
 use axum::Router;
 use axum::routing::post;
 
+const UNKNOWN_STATE: &str = "i don't recognize that state";
+
 mod goog {
     use crate::AppState;
     use crate::endpoints::callback::goog::goog_authorize_url;
     use crate::endpoints::cookie::BrowserId;
     use crate::endpoints::cookie::UuidInCookie;
+    use crate::endpoints::oidc::login::choice::UNKNOWN_STATE;
     use crate::endpoints::response::found_redirect;
     use crate::endpoints::same_origin;
     use crate::model::BackingOauthState;
@@ -51,7 +54,7 @@ mod goog {
                 Some(cookies),
             );
         }
-        (StatusCode::BAD_REQUEST, "i don't recognize that state").into_response()
+        (StatusCode::BAD_REQUEST, UNKNOWN_STATE).into_response()
     }
 }
 
@@ -60,9 +63,11 @@ mod email {
     use crate::db::PendingEmailKind;
     use crate::db::schema::local_whitelist;
     use crate::db::schema::user_;
+    use crate::endpoints::SIGN_IN_UNAVAILABLE;
     use crate::endpoints::cookie::BrowserId;
     use crate::endpoints::cookie::UuidInCookie;
     use crate::endpoints::email;
+    use crate::endpoints::oidc::login::choice::UNKNOWN_STATE;
     use crate::endpoints::oidc::oauth_email_allowed;
     use crate::endpoints::response::message;
     use crate::endpoints::same_origin;
@@ -80,9 +85,6 @@ mod email {
     use diesel::dsl::exists;
     use diesel_async::RunQueryDsl as _;
     use serde::Deserialize;
-
-    const SIGN_IN_UNAVAILABLE: &str = "sign-in is not available";
-    const UNKNOWN_STATE: &str = "i don't recognize that state";
 
     #[derive(Debug, Deserialize)]
     pub(super) struct PostEmailForm {

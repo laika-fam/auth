@@ -1,17 +1,23 @@
 //! login independent of OIDC (but can share sessions)
 
 mod register;
-mod sign_in;
 
 use crate::AppState;
+use crate::db::PendingEmailKind;
+use crate::db::schema::local_whitelist;
+use crate::db::schema::user_;
+use crate::endpoints::SIGN_IN_UNAVAILABLE;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::callback::goog::goog_authorize_url;
+use crate::endpoints::callback::standalone_email_allowed;
 use crate::endpoints::cookie::GoogState;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
+use crate::endpoints::email;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use anyhow::Context as _;
+use axum::Form;
 use axum::Router;
 use axum::extract::State;
 use axum::http::HeaderValue;
@@ -22,6 +28,12 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
 use axum_extra::extract::PrivateCookieJar;
+use diesel::ExpressionMethods;
+use diesel::OptionalExtension;
+use diesel::QueryDsl;
+use diesel::dsl::exists;
+use diesel_async::RunQueryDsl;
+use serde::Deserialize;
 
 #[axum_macros::debug_handler]
 async fn get_session(State(state): State<AppState>, sess: UuidInCookie<SessionCookie>) -> Response {
@@ -51,7 +63,7 @@ async fn get_session(State(state): State<AppState>, sess: UuidInCookie<SessionCo
 }
 
 #[axum_macros::debug_handler]
-async fn signin_goog(
+async fn post_goog(
     State(state): State<AppState>,
     _: SameOrigin,
     mut cookies: PrivateCookieJar,
@@ -75,10 +87,68 @@ async fn signin_goog(
     Ok(response)
 }
 
+#[derive(Debug, Deserialize)]
+struct SignInEmailForm {
+    email: String,
+}
+
+#[axum_macros::debug_handler]
+async fn post_email(
+    _: SameOrigin,
+    State(state): State<AppState>,
+    cookies: PrivateCookieJar,
+    Form(form): Form<SignInEmailForm>,
+) -> crate::Result<Response> {
+    let mut db = state.db_pool.get().await.context("db down?")?;
+
+    let email_trimmed = form.email.trim();
+
+    let Some((given_name, family_name)) = user_::table
+        .select((user_::given_name, user_::family_name))
+        .filter(user_::email.eq(email_trimmed))
+        .get_result::<(String, Option<String>)>(&mut db)
+        .await
+        .optional()
+        .context("can't look up accounts")?
+    else {
+        return Ok(message(StatusCode::FORBIDDEN, SIGN_IN_UNAVAILABLE));
+    };
+
+    if !diesel::select(exists(
+        local_whitelist::table.filter(local_whitelist::email.eq(email_trimmed)),
+    ))
+    .get_result::<bool>(&mut db)
+    .await
+    .context("check local whitelist")?
+    {
+        return Ok(message(StatusCode::FORBIDDEN, SIGN_IN_UNAVAILABLE));
+    }
+
+    if !standalone_email_allowed(&mut db, email_trimmed).await? {
+        return Ok(message(
+            StatusCode::FORBIDDEN,
+            "you are not whitelisted for this service",
+        ));
+    }
+
+    email::generate::make_and_send(
+        &state,
+        db,
+        cookies,
+        PendingEmailKind::SignInStandalone,
+        email_trimmed,
+        &given_name,
+        family_name.as_deref(),
+        None,
+        "/sign-in",
+    )
+    .await
+}
+
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/session", get(get_session))
-        .route("/sign-in/goog", post(signin_goog))
-        .route("/sign-in/email", post(sign_in::post_email))
+        .route("/sign-in/goog", post(post_goog))
+        .route("/sign-in/email", post(post_email))
         .route("/register", post(register::post))
 }

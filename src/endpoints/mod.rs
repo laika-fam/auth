@@ -14,6 +14,7 @@ use axum::response::Response;
 use serde::Deserialize;
 
 const NOT_WHITELISTED: &str = "you aren't allowed here";
+const SIGN_IN_UNAVAILABLE: &str = "sign-in is not available";
 
 mod cookie {
     use crate::AppState;
