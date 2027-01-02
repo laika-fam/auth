@@ -19,6 +19,9 @@ use diesel::QueryDsl as _;
 use diesel_async::RunQueryDsl as _;
 use serde::Serialize;
 
+const NOT_FOUND_MESSAGE: &str =
+    "you have no pending email, or it was already answered, or it may have expired";
+
 #[axum_macros::debug_handler]
 async fn get_email(
     State(state): State<AppState>,
@@ -26,9 +29,6 @@ async fn get_email(
     email_id: UuidInCookie<PendingEmailId>,
 ) -> crate::Result<impl IntoResponse> {
     let mut db = state.db_pool.get().await.context("db down?")?;
-
-    const NOT_FOUND_MESSAGE: &str =
-        "you have no pending email, or it was already answered, or it may have expired";
 
     let email_id = email_id
         .value
@@ -356,6 +356,7 @@ mod submit {
     use crate::endpoints::cookie::PendingEmailId;
     use crate::endpoints::cookie::SessionCookie;
     use crate::endpoints::cookie::UuidInCookie;
+    use crate::endpoints::email::NOT_FOUND_MESSAGE;
     use crate::endpoints::oidc::oauth_email_allowed;
     use crate::endpoints::response::found_redirect;
     use crate::endpoints::response::message;
@@ -387,6 +388,7 @@ mod submit {
     use serde::Deserialize;
     use sha2::Sha256;
 
+    const OAUTH_EXPIRED: &str = "this oauth login has expired, start again";
     const MAX_OTP_ATTEMPTS: i64 = 5;
     const GOOGLE_FREE_SCOPE: &str = "openid email profile";
 
@@ -538,8 +540,6 @@ mod submit {
         {
             return Ok(message(StatusCode::FORBIDDEN, "not whitelisted anymore"));
         }
-
-        const OAUTH_EXPIRED: &str = "this oauth login has expired, start again";
 
         if base.kind == PendingEmailKind::SignInStandalone && base.backing_oauth_state_id.is_some()
         {
@@ -788,18 +788,9 @@ mod submit {
         if let Some(backing_state) = oauth_backing_state {
             let auth_code_id = uuid::Uuid::new_v4();
             let mut db = state.db_pool.get().await.context("db down?")?;
-            AuthCode {
-                session,
-                client_id: backing_state.client_id.to_string().into_boxed_str(),
-                redirect_uri: (*backing_state.redirect_uri).clone(),
-                nonce: backing_state
-                    .nonce
-                    .as_deref()
-                    .map(|nonce| nonce.to_owned().into_boxed_str()),
-                code_challenge: backing_state.code_challenge.to_string().into_boxed_str(),
-            }
-            .insert(&mut db, auth_code_id, state.auth_code_ttl)
-            .await?;
+            AuthCode::new(session, &backing_state)
+                .insert(&mut db, auth_code_id, state.auth_code_ttl)
+                .await?;
             drop(db);
 
             let mut redirect_url = (*backing_state.redirect_uri).clone();
@@ -878,10 +869,6 @@ mod submit {
         email_id: UuidInCookie<PendingEmailId>,
         browser_id: UuidInCookie<BrowserId>,
     ) -> crate::Result<impl IntoResponse> {
-        const NOT_FOUND_MESSAGE: &str =
-            "you have no pending email, or it was already answered, or it may have expired";
-        const OAUTH_EXPIRED: &str = "this oauth login has expired, start again";
-
         let email_id = email_id
             .value
             .context(NOT_FOUND_MESSAGE)
@@ -964,16 +951,10 @@ mod submit {
             return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
         }
 
-        let deleted = diesel::delete(
-            pending_email::table.filter(
-                pending_email::id
-                    .eq(email_id)
-                    .and(pending_email::successfully_consumed.eq(true)),
-            ),
-        )
-        .execute(&mut db)
-        .await
-        .context("delete retained oauth login proof")?;
+        let deleted = diesel::delete(pending_email::table.filter(pending_email::id.eq(email_id)))
+            .execute(&mut db)
+            .await
+            .context("delete retained oauth login proof")?;
         if deleted == 0 {
             return Ok(message(
                 StatusCode::CONFLICT,
@@ -1017,18 +998,9 @@ mod submit {
             .await?;
 
         let auth_code_id = uuid::Uuid::new_v4();
-        AuthCode {
-            session,
-            client_id: backing_state.client_id.to_string().into_boxed_str(),
-            redirect_uri: (*backing_state.redirect_uri).clone(),
-            nonce: backing_state
-                .nonce
-                .as_deref()
-                .map(|nonce| nonce.to_owned().into_boxed_str()),
-            code_challenge: backing_state.code_challenge.to_string().into_boxed_str(),
-        }
-        .insert(&mut db, auth_code_id, state.auth_code_ttl)
-        .await?;
+        AuthCode::new(session, &backing_state)
+            .insert(&mut db, auth_code_id, state.auth_code_ttl)
+            .await?;
         drop(db);
 
         let mut cookie = UuidInCookie::<SessionCookie>::make(&state, session_id);

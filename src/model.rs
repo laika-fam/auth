@@ -427,6 +427,21 @@ pub(crate) struct AuthCode {
     pub code_challenge: Box<str>,
 }
 
+impl AuthCode {
+    pub fn new(session: Session, backing_state: &BackingOauthState) -> Self {
+        Self {
+            session,
+            client_id: backing_state.client_id.to_string().into_boxed_str(),
+            redirect_uri: (*backing_state.redirect_uri).clone(),
+            nonce: backing_state
+                .nonce
+                .as_deref()
+                .map(|nonce| nonce.to_owned().into_boxed_str()),
+            code_challenge: backing_state.code_challenge.to_string().into_boxed_str(),
+        }
+    }
+}
+
 #[derive(Debug, diesel::HasQuery)]
 #[diesel(table_name = crate::db::schema::auth_code)]
 struct AuthCodeRow {

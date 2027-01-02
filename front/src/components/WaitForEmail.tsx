@@ -28,14 +28,6 @@ export default function WaitForEmail() {
     progressStatus("checking for pending email..."),
   );
 
-  const continueOauth = () => {
-    const form = document.createElement("form");
-    form.method = "post";
-    form.action = "/email/continue";
-    document.body.append(form);
-    form.submit();
-  };
-
   reloadOnRestore();
   onSettled(() => {
     let stopped = false;
@@ -52,8 +44,12 @@ export default function WaitForEmail() {
         if (pending.kind === "sign-in-oauth" && pending.successfully_consumed) {
           setContinuingOauth(true);
           setMessage(successStatus("email confirmed. continuing sign-in..."));
-          continueOauth();
-          return;
+
+          const form = document.createElement("form");
+          form.method = "post";
+          form.action = "/email/continue";
+          document.body.append(form);
+          form.submit();
         }
         setMessage(successStatus(""));
         if (pending.kind === "sign-in-oauth") {
