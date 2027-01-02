@@ -4,7 +4,9 @@ use crate::db::schema::pending_email;
 use crate::endpoints::SameOrigin;
 use crate::endpoints::WithStatusCode as _;
 use crate::endpoints::cookie::PendingEmailId;
+use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
+use crate::model::Session;
 use anyhow::Context as _;
 use axum::Json;
 use axum::Router;
@@ -13,6 +15,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::routing::post;
+use axum_extra::extract::PrivateCookieJar;
 use diesel::ExpressionMethods as _;
 use diesel::OptionalExtension as _;
 use diesel::QueryDsl as _;
@@ -74,8 +77,34 @@ async fn get_email(
 }
 
 #[axum_macros::debug_handler]
-async fn post_manage() -> impl IntoResponse {
-    core::future::ready("todo").await
+async fn post_manage(
+    State(state): State<AppState>,
+    cookies: PrivateCookieJar,
+    session_id: UuidInCookie<SessionCookie>,
+) -> crate::Result<impl IntoResponse> {
+    let session_id = session_id
+        .value
+        .context("you have no session")
+        .with_status_code(StatusCode::UNAUTHORIZED)?;
+
+    let mut db = state.db_pool.get().await.context("db down?")?;
+    let session = Session::get(&mut db, session_id)
+        .await?
+        .context("you have no session")
+        .with_status_code(StatusCode::UNAUTHORIZED)?;
+
+    generate::make_and_send(
+        &state,
+        db,
+        cookies,
+        PendingEmailKind::Manage,
+        &session.email,
+        &session.given_name,
+        session.family_name.as_deref(),
+        None,
+        "/manage",
+    )
+    .await
 }
 
 pub(super) mod generate {
