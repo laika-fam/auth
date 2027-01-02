@@ -15,8 +15,7 @@ use anyhow::Context as _;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::IntoResponse as _;
-use axum::response::Response;
+use axum::response::IntoResponse;
 use axum_extra::extract::PrivateCookieJar;
 use diesel::ExpressionMethods as _;
 use diesel::QueryDsl as _;
@@ -54,7 +53,7 @@ pub(crate) async fn get(
     cookies: PrivateCookieJar,
     sess: UuidInCookie<SessionCookie>,
     Query(query): Query<AuthorizeQuery>,
-) -> crate::Result<Response<axum::body::Body>> {
+) -> crate::Result<impl IntoResponse> {
     let redirect_uri = query.redirect_uri;
 
     if !oidc::client_redirect_ok(&query.client_id, redirect_uri.as_str()) {

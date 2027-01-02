@@ -74,6 +74,7 @@ pub(super) mod generate {
     use crate::endpoints::response::found_redirect;
     use crate::endpoints::response::message;
     use anyhow::Context as _;
+    use anyhow::anyhow;
     use askama::Template as _;
     use axum::http::StatusCode;
     use axum::response::Response;
@@ -168,7 +169,7 @@ pub(super) mod generate {
             PendingEmailKind::Register
             | PendingEmailKind::SignInStandalone
             | PendingEmailKind::SignInOauth => {
-                return Err(anyhow::anyhow!("email kind mismatch").into());
+                return Err(anyhow!("email kind mismatch").into());
             }
             PendingEmailKind::Manage => todo!(),
         }
@@ -370,7 +371,7 @@ mod submit {
     use axum::Form;
     use axum::extract::State;
     use axum::http::StatusCode;
-    use axum::response::IntoResponse as _;
+    use axum::response::IntoResponse;
     use axum::response::Response;
     use axum_extra::extract::PrivateCookieJar;
     use core::ops::Add as _;
@@ -837,7 +838,7 @@ mod submit {
         email_id: UuidInCookie<PendingEmailId>,
         browser_id: UuidInCookie<BrowserId>,
         Form(body): Form<PostOtpForm>,
-    ) -> crate::Result<Response> {
+    ) -> impl IntoResponse {
         handle_email_attempt(
             &state,
             cookies,
@@ -861,7 +862,7 @@ mod submit {
         email_id: UuidInCookie<PendingEmailId>,
         browser_id: UuidInCookie<BrowserId>,
         Form(body): Form<PostLinkForm>,
-    ) -> crate::Result<Response> {
+    ) -> impl IntoResponse {
         handle_email_attempt(
             &state,
             cookies,

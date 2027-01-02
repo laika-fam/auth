@@ -2,32 +2,43 @@
 
 use crate::AppState;
 use crate::db::PendingEmailKind;
+use crate::db::schema::last_proof_time;
 use crate::db::schema::local_whitelist;
+use crate::db::schema::session;
 use crate::db::schema::user_;
+use crate::endpoints::NOT_WHITELISTED;
+use crate::endpoints::SIGN_IN_UNAVAILABLE;
+use crate::endpoints::SameOrigin;
+use crate::endpoints::WithStatusCode;
 use crate::endpoints::callback::goog::goog_authorize_url;
 use crate::endpoints::callback::standalone_email_allowed;
+use crate::endpoints::cookie::BrowserId;
 use crate::endpoints::cookie::GoogState;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
-use crate::endpoints::{email, SameOrigin, SIGN_IN_UNAVAILABLE, NOT_WHITELISTED};
+use crate::endpoints::email;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use anyhow::Context as _;
+use anyhow::anyhow;
 use axum::Form;
+use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header::CACHE_CONTROL;
-use axum::response::IntoResponse as _;
+use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
 use axum_extra::extract::PrivateCookieJar;
+use diesel::BoolExpressionMethods as _;
 use diesel::ExpressionMethods as _;
 use diesel::OptionalExtension as _;
 use diesel::QueryDsl as _;
 use diesel::dsl::exists;
+use diesel::dsl::now;
 use diesel_async::RunQueryDsl as _;
 use serde::Deserialize;
 
@@ -43,7 +54,7 @@ async fn get_session(State(state): State<AppState>, sess: UuidInCookie<SessionCo
         && let Ok(mut db) = state.db_pool.get().await
         && let Ok(Some(session)) = crate::model::Session::get(&mut db, sess_id).await
     {
-        let mut response = axum::Json(SessionInfo {
+        let mut response = Json(SessionInfo {
             name: session.name,
             email: session.email,
         })
@@ -63,7 +74,7 @@ async fn post_goog(
     State(state): State<AppState>,
     _: SameOrigin,
     mut cookies: PrivateCookieJar,
-) -> crate::Result<Response> {
+) -> crate::Result<impl IntoResponse> {
     let state_id = uuid::Uuid::new_v4();
     let url = goog_authorize_url(&state, state_id, None);
     let mut db = state.db_pool.get().await.context("db down?")?;
@@ -94,7 +105,7 @@ async fn post_email(
     State(state): State<AppState>,
     cookies: PrivateCookieJar,
     Form(form): Form<SignInEmailForm>,
-) -> crate::Result<Response> {
+) -> impl IntoResponse {
     let mut db = state.db_pool.get().await.context("db down?")?;
 
     let email_trimmed = form.email.trim();
@@ -151,7 +162,7 @@ async fn post_register(
     State(state): State<AppState>,
     cookies: PrivateCookieJar,
     Form(form): Form<RegisterForm>,
-) -> crate::Result<Response> {
+) -> impl IntoResponse {
     let mut db = state.db_pool.get().await.context("db down?")?;
 
     let email_trimmed = form.email.trim();
@@ -182,10 +193,41 @@ async fn post_register(
     .await
 }
 
+#[axum_macros::debug_handler]
+async fn get_manage_status(
+    _: SameOrigin,
+    State(state): State<AppState>,
+    browser_id: UuidInCookie<BrowserId>,
+    session_id: UuidInCookie<SessionCookie>,
+) -> crate::Result<impl IntoResponse> {
+    let Some((browser_id, session_id)) = browser_id.value.zip(session_id.value) else {
+        return Err(anyhow!("something is missing, please sign in"))
+            .with_status_code(StatusCode::UNAUTHORIZED);
+    };
+
+    let mut db = state.db_pool.get().await.context("db down?")?;
+
+    let can_manage_until = last_proof_time::table
+        .inner_join(user_::table.inner_join(session::table))
+        .select(last_proof_time::expires)
+        .filter(
+            last_proof_time::browser_id
+                .eq(browser_id)
+                .and(session::id.eq(session_id))
+                .and(last_proof_time::expires.gt(now)),
+        )
+        .get_result::<time::OffsetDateTime>(&mut db)
+        .await
+        .optional()?;
+
+    Ok(Json(can_manage_until.map(crate::serde::Rfc3339)))
+}
+
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/session", get(get_session))
         .route("/sign-in/goog", post(post_goog))
         .route("/sign-in/email", post(post_email))
         .route("/register", post(post_register))
+        .route("/manage/status", get(get_manage_status))
 }

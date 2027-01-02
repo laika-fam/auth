@@ -77,7 +77,7 @@ mod email {
     use axum::extract::State;
     use axum::http::HeaderMap;
     use axum::http::StatusCode;
-    use axum::response::Response;
+    use axum::response::IntoResponse;
     use axum_extra::extract::PrivateCookieJar;
     use diesel::ExpressionMethods as _;
     use diesel::OptionalExtension as _;
@@ -98,7 +98,7 @@ mod email {
         headers: HeaderMap,
         cookies: PrivateCookieJar,
         Form(form): Form<PostEmailForm>,
-    ) -> crate::Result<Response> {
+    ) -> impl IntoResponse {
         if !same_origin(&headers, &state.issuer) {
             return Ok(message(StatusCode::FORBIDDEN, "csrf"));
         }

@@ -67,3 +67,6 @@ pub(crate) mod time_timestamp_seconds_opt {
             .and_then(|ts| time::Timestamp::new(ts, 0).ok()))
     }
 }
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct Rfc3339(#[serde(with = "time::serde::rfc3339")] pub time::OffsetDateTime);
