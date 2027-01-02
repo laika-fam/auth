@@ -159,16 +159,17 @@ pub(super) mod generate {
         backing_oauth_state_id: Option<uuid::Uuid>,
         redirect_to: &'static str,
     ) -> crate::Result<Response> {
-        match email_kind {
-            PendingEmailKind::Register | PendingEmailKind::SignInStandalone
-                if backing_oauth_state_id.is_none() => {}
-            PendingEmailKind::SignInOauth if backing_oauth_state_id.is_some() => {}
-            PendingEmailKind::Register
-            | PendingEmailKind::SignInStandalone
-            | PendingEmailKind::SignInOauth => {
+        match (email_kind, backing_oauth_state_id) {
+            (
+                PendingEmailKind::Register
+                | PendingEmailKind::SignInStandalone
+                | PendingEmailKind::Manage,
+                None,
+            ) => {}
+            (PendingEmailKind::SignInOauth, Some(_)) => {}
+            _ => {
                 return Err(anyhow!("email kind mismatch").into());
             }
-            PendingEmailKind::Manage => todo!(),
         }
 
         if email_trimmed.len() > 90 {
@@ -180,8 +181,6 @@ pub(super) mod generate {
         #[derive(Debug, Insertable)]
         #[diesel(table_name = pending_email)]
         struct PendingEmailInsert<'o> {
-            // allow postgres default
-            // id: uuid::Uuid,
             email: &'o str,
             browser_id: uuid::Uuid,
             kind: PendingEmailKind,
