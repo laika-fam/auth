@@ -1,19 +1,15 @@
 //! login independent of OIDC (but can share sessions)
 
-mod register;
-
 use crate::AppState;
 use crate::db::PendingEmailKind;
 use crate::db::schema::local_whitelist;
 use crate::db::schema::user_;
-use crate::endpoints::SIGN_IN_UNAVAILABLE;
-use crate::endpoints::SameOrigin;
 use crate::endpoints::callback::goog::goog_authorize_url;
 use crate::endpoints::callback::standalone_email_allowed;
 use crate::endpoints::cookie::GoogState;
 use crate::endpoints::cookie::SessionCookie;
 use crate::endpoints::cookie::UuidInCookie;
-use crate::endpoints::email;
+use crate::endpoints::{email, SameOrigin, SIGN_IN_UNAVAILABLE, NOT_WHITELISTED};
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::message;
 use anyhow::Context as _;
@@ -142,10 +138,54 @@ async fn post_email(
     .await
 }
 
+#[derive(Debug, Deserialize)]
+struct RegisterForm {
+    email: String,
+    given_name: String,
+    family_name: String,
+}
+
+#[axum_macros::debug_handler]
+async fn post_register(
+    _: SameOrigin,
+    State(state): State<AppState>,
+    cookies: PrivateCookieJar,
+    Form(form): Form<RegisterForm>,
+) -> crate::Result<Response> {
+    let mut db = state.db_pool.get().await.context("db down?")?;
+
+    let email_trimmed = form.email.trim();
+    let whitelisted = diesel::select(exists(
+        local_whitelist::table.filter(local_whitelist::email.eq(email_trimmed)),
+    ))
+    .get_result::<bool>(&mut db)
+    .await?;
+
+    if !whitelisted {
+        return Ok(message(
+            StatusCode::FORBIDDEN,
+            "you are not on the whitelist",
+        ));
+    }
+
+    email::generate::make_and_send(
+        &state,
+        db,
+        cookies,
+        PendingEmailKind::Register,
+        email_trimmed,
+        &form.given_name,
+        Some(&form.family_name),
+        None,
+        "/register/confirm",
+    )
+    .await
+}
+
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/session", get(get_session))
         .route("/sign-in/goog", post(post_goog))
         .route("/sign-in/email", post(post_email))
-        .route("/register", post(register::post))
+        .route("/register", post(post_register))
 }
