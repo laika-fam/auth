@@ -178,6 +178,7 @@ pub(super) mod generate {
                 "you should get a shorter email",
             ));
         }
+
         #[derive(Debug, Insertable)]
         #[diesel(table_name = pending_email)]
         struct PendingEmailInsert<'o> {
