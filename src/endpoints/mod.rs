@@ -17,7 +17,6 @@ const NOT_WHITELISTED: &str = "you aren't allowed here";
 
 mod cookie {
     use crate::AppState;
-    use crate::model::SimpleUuidBuf;
     use axum::extract::FromRef;
     use axum::extract::FromRequestParts;
     use axum::http::request::Parts;
@@ -168,7 +167,7 @@ mod cookie {
         pub fn make(state: &AppState, id: uuid::Uuid) -> Cookie<'static> {
             make_base::<C>(
                 state,
-                Cow::Owned(SimpleUuidBuf::from(id).as_ref().to_owned()),
+                Cow::Owned(id.simple().to_string()),
             )
         }
 

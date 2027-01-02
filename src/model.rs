@@ -1,4 +1,5 @@
 use anyhow::Context as _;
+use core::ops::Add as _;
 use jsonwebkey::KeyUse;
 use jsonwebkey::RsaPrivate;
 use rand::SeedableRng as _;
@@ -45,11 +46,6 @@ impl AsRef<str> for SimpleUuidBuf {
 pub(crate) enum AccountProvenance {
     Google,
     Local,
-}
-
-fn expires_after(ttl: core::time::Duration) -> time::OffsetDateTime {
-    use core::ops::Add as _;
-    time::OffsetDateTime::now_utc().add(ttl)
 }
 
 fn parse_url(value: &str) -> anyhow::Result<url::Url> {
@@ -132,7 +128,7 @@ impl BackingOauthState {
                 scope: &self.scope,
                 browser_id: self.browser_id,
                 reconsent_for: self.reconsent_for.as_deref(),
-                expires: expires_after(ttl),
+                expires: time::OffsetDateTime::now_utc().add(ttl),
             })
             .execute(db)
             .await
@@ -214,7 +210,7 @@ pub(crate) async fn insert_standalone_goog_state(
         .values(StandaloneGoogStateInsert {
             id,
             reconsent_for,
-            expires: expires_after(ttl),
+            expires: time::OffsetDateTime::now_utc().add(ttl),
         })
         .execute(db)
         .await
@@ -355,6 +351,7 @@ impl Session {
     ) -> anyhow::Result<()> {
         use diesel_async::RunQueryDsl as _;
 
+        use core::ops::Add as _;
         diesel::insert_into(crate::db::schema::session::table)
             .values(SessionInsert {
                 id,
@@ -371,7 +368,7 @@ impl Session {
                 google_access_token: self.google_access_token.as_deref(),
                 has_google_grant: self.has_google_grant,
                 google_token_expiry: self.google_token_expiry.map(Into::into),
-                expires: expires_after(ttl),
+                expires: time::OffsetDateTime::now_utc().add(ttl),
             })
             .execute(db)
             .await
@@ -577,7 +574,7 @@ impl AuthCode {
                 redirect_uri: self.redirect_uri.as_str(),
                 nonce: self.nonce.as_deref(),
                 code_challenge: &self.code_challenge,
-                expires: expires_after(ttl),
+                expires: time::OffsetDateTime::now_utc().add(ttl),
             })
             .execute(db)
             .await

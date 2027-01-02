@@ -8,7 +8,9 @@ use crate::endpoints::callback::goog::refresh_stored_grant;
 use crate::endpoints::oidc::get_client_groups;
 use crate::endpoints::oidc::oauth_email_allowed;
 use crate::endpoints::response::token_error;
-use crate::model::{AccessToken, AuthCode};
+use crate::model::AccessToken;
+use crate::model::AuthCode;
+use crate::model::SimpleUuidBuf;
 use crate::model::UserId;
 use axum::Form;
 use axum::Json;
@@ -212,7 +214,7 @@ pub(crate) async fn post(
 
             let groups = get_client_groups(&auth_code.client_id);
             let access_token_id = uuid::Uuid::new_v4();
-            let access_token_str = crate::model::SimpleUuidBuf::from(access_token_id);
+            let access_token_str = SimpleUuidBuf::from(access_token_id);
             let issued_at = time::UtcDateTime::now();
             let access_token_expires_at = issued_at.add(state.access_token_ttl);
 
@@ -553,7 +555,7 @@ pub(crate) async fn post(
 
             let groups = get_client_groups(&refresh_token_stored.client_id);
             let new_access_token_id = uuid::Uuid::new_v4();
-            let access_token_str = crate::model::SimpleUuidBuf::from(new_access_token_id);
+            let access_token_str = SimpleUuidBuf::from(new_access_token_id);
             let issued_at = time::UtcDateTime::now();
             let access_token_expires_at = issued_at.add(state.access_token_ttl);
 
