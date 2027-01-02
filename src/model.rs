@@ -3,6 +3,7 @@ use crate::db::schema::backing_oauth_state;
 use crate::db::schema::last_proof_time;
 use crate::db::schema::session;
 use crate::db::schema::standalone_goog_state;
+use crate::db::schema::user_;
 use anyhow::Context as _;
 use core::ops::Add as _;
 use diesel::BoolExpressionMethods as _;
@@ -268,7 +269,6 @@ pub(crate) struct Session {
 struct SessionRow {
     user_id: uuid::Uuid,
     browser_id: uuid::Uuid,
-    email: String,
     email_verified: bool,
     name: String,
     given_name: Option<String>,
@@ -282,11 +282,11 @@ struct SessionRow {
 }
 
 impl SessionRow {
-    fn into_session(self) -> Session {
+    fn into_session(self, email: String) -> Session {
         Session {
             user_id: UserId(self.user_id),
             browser_id: self.browser_id,
-            email: self.email.into_boxed_str(),
+            email: email.into_boxed_str(),
             email_verified: self.email_verified,
             name: self.name.into_boxed_str(),
             given_name: self.given_name.map(String::into_boxed_str),
@@ -307,7 +307,6 @@ struct SessionInsert<'o> {
     id: uuid::Uuid,
     user_id: uuid::Uuid,
     browser_id: uuid::Uuid,
-    email: &'o str,
     email_verified: bool,
     name: &'o str,
     given_name: Option<&'o str>,
@@ -333,7 +332,6 @@ impl Session {
                 id,
                 user_id: self.user_id.0,
                 browser_id: self.browser_id,
-                email: &self.email,
                 email_verified: self.email_verified,
                 name: &self.name,
                 given_name: self.given_name.as_deref(),
@@ -357,17 +355,18 @@ impl Session {
         id: uuid::Uuid,
     ) -> anyhow::Result<Option<Self>> {
         Ok(session::table
-            .select(SessionRow::as_select())
+            .inner_join(user_::table)
+            .select((SessionRow::as_select(), user_::email))
             .filter(
                 session::id
                     .eq(id)
                     .and(session::expires.ge(diesel::dsl::now)),
             )
-            .first::<SessionRow>(db)
+            .first::<(SessionRow, String)>(db)
             .await
             .optional()
             .context("load session")?
-            .map(SessionRow::into_session))
+            .map(|(row, email)| row.into_session(email)))
     }
 
     pub(crate) async fn delete(
@@ -447,7 +446,6 @@ impl AuthCode {
 struct AuthCodeRow {
     user_id: uuid::Uuid,
     browser_id: uuid::Uuid,
-    email: String,
     email_verified: bool,
     name: String,
     given_name: Option<String>,
@@ -465,12 +463,11 @@ struct AuthCodeRow {
 }
 
 impl AuthCodeRow {
-    fn into_auth_code(self) -> anyhow::Result<AuthCode> {
+    fn into_auth_code(self, email: String) -> anyhow::Result<AuthCode> {
         Ok(AuthCode {
             session: SessionRow {
                 user_id: self.user_id,
                 browser_id: self.browser_id,
-                email: self.email,
                 email_verified: self.email_verified,
                 name: self.name,
                 given_name: self.given_name,
@@ -482,7 +479,7 @@ impl AuthCodeRow {
                 has_google_grant: self.has_google_grant,
                 google_token_expiry: self.google_token_expiry,
             }
-            .into_session(),
+            .into_session(email),
             client_id: self.client_id.into_boxed_str(),
             redirect_uri: url::Url::parse(&self.redirect_uri)
                 .context("parse stored redirect_uri")?,
@@ -498,7 +495,6 @@ struct AuthCodeInsert<'o> {
     id: uuid::Uuid,
     user_id: uuid::Uuid,
     browser_id: uuid::Uuid,
-    email: &'o str,
     email_verified: bool,
     name: &'o str,
     given_name: Option<&'o str>,
@@ -529,7 +525,6 @@ impl AuthCode {
                 id,
                 user_id: session.user_id.0,
                 browser_id: session.browser_id,
-                email: &session.email,
                 email_verified: session.email_verified,
                 name: &session.name,
                 given_name: session.given_name.as_deref(),
@@ -556,7 +551,7 @@ impl AuthCode {
         db: &mut diesel_async::AsyncPgConnection,
         id: uuid::Uuid,
     ) -> anyhow::Result<Option<Self>> {
-        diesel::delete(
+        let Some(row) = diesel::delete(
             crate::db::schema::auth_code::table.filter(
                 crate::db::schema::auth_code::id
                     .eq(id)
@@ -568,8 +563,18 @@ impl AuthCode {
         .await
         .optional()
         .context("take auth code")?
-        .map(AuthCodeRow::into_auth_code)
-        .transpose()
+        else {
+            return Ok(None);
+        };
+
+        let email = user_::table
+            .select(user_::email)
+            .filter(user_::id.eq(row.user_id))
+            .first::<String>(db)
+            .await
+            .context("load auth code user email")?;
+
+        Ok(Some(row.into_auth_code(email)?))
     }
 }
 
@@ -593,7 +598,6 @@ pub(crate) struct AccessToken {
 #[diesel(table_name = access_token)]
 struct AccessTokenRow {
     user_id: uuid::Uuid,
-    email: String,
     email_verified: bool,
     name: String,
     given_name: Option<String>,
@@ -606,10 +610,10 @@ struct AccessTokenRow {
 }
 
 impl AccessTokenRow {
-    fn into_token(self) -> AccessToken {
+    fn into_token(self, email: String) -> AccessToken {
         AccessToken {
             user_id: UserId(self.user_id),
-            email: self.email,
+            email,
             email_verified: self.email_verified,
             name: self.name,
             given_name: self.given_name,
@@ -629,7 +633,6 @@ impl AccessTokenRow {
 struct AccessTokenInsert<'o> {
     id: uuid::Uuid,
     user_id: uuid::Uuid,
-    email: &'o str,
     email_verified: bool,
     name: &'o str,
     given_name: Option<&'o str>,
@@ -651,7 +654,6 @@ impl AccessToken {
             .values(AccessTokenInsert {
                 id,
                 user_id: self.user_id.0,
-                email: &self.email,
                 email_verified: self.email_verified,
                 name: &self.name,
                 given_name: self.given_name.as_deref(),
@@ -673,13 +675,14 @@ impl AccessToken {
         id: uuid::Uuid,
     ) -> anyhow::Result<Option<Self>> {
         Ok(access_token::table
-            .select(AccessTokenRow::as_select())
+            .inner_join(user_::table)
+            .select((AccessTokenRow::as_select(), user_::email))
             .filter(access_token::id.eq(id))
-            .first::<AccessTokenRow>(db)
+            .first::<(AccessTokenRow, String)>(db)
             .await
             .optional()
             .context("load access token")?
-            .map(AccessTokenRow::into_token))
+            .map(|(row, email)| row.into_token(email)))
     }
 
     pub(crate) async fn delete(

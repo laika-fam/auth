@@ -2,6 +2,7 @@ use crate::AppState;
 use crate::db::schema::google_grant;
 use crate::db::schema::local_whitelist;
 use crate::db::schema::refresh_token;
+use crate::db::schema::user_;
 use crate::endpoints::NOT_WHITELISTED;
 use crate::endpoints::callback::goog::fetch_userinfo;
 use crate::endpoints::callback::goog::refresh_stored_grant;
@@ -279,7 +280,6 @@ pub(crate) async fn post(
                 #[diesel(table_name = refresh_token)]
                 struct RefreshTokenInsert<'o> {
                     user_id: uuid::Uuid,
-                    email: &'o str,
                     name: &'o str,
                     picture: Option<&'o str>,
                     client_id: &'o str,
@@ -291,7 +291,6 @@ pub(crate) async fn post(
                 match diesel::insert_into(refresh_token::table)
                     .values(RefreshTokenInsert {
                         user_id: auth_code.session.user_id.0,
-                        email: &auth_code.session.email,
                         name: &auth_code.session.name,
                         picture: auth_code.session.picture.as_deref(),
                         client_id: &auth_code.client_id,
@@ -351,7 +350,6 @@ pub(crate) async fn post(
             #[diesel(table_name = refresh_token)]
             struct RefreshTokenSelect {
                 user_id: uuid::Uuid,
-                email: String,
                 name: String,
                 picture: Option<String>,
                 client_id: String,
@@ -359,14 +357,15 @@ pub(crate) async fn post(
                 google_grant_id: Option<uuid::Uuid>,
             }
 
-            let Ok(mut refresh_token_stored) = refresh_token::table
-                .select(RefreshTokenSelect::as_select())
+            let Ok((mut refresh_token_stored, email)) = refresh_token::table
+                .inner_join(user_::table)
+                .select((RefreshTokenSelect::as_select(), user_::email))
                 .filter(
                     refresh_token::id
                         .eq(refresh_token)
                         .and(refresh_token::expires.ge(diesel::dsl::now)),
                 )
-                .first::<RefreshTokenSelect>(&mut db)
+                .first::<(RefreshTokenSelect, String)>(&mut db)
                 .await
             else {
                 return token_error(
@@ -436,7 +435,7 @@ pub(crate) async fn post(
 
                 match fetch_userinfo(&state.http, &goog_resp.access_token).await {
                     // bro did you change the email on your account
-                    Ok(userinfo) if *userinfo.email != *refresh_token_stored.email => {
+                    Ok(userinfo) if *userinfo.email != *email => {
                         if let Ok(mut db) = state.db_pool.get().await {
                             let _ = diesel::delete(
                                 refresh_token::table.filter(refresh_token::id.eq(refresh_token)),
@@ -507,8 +506,7 @@ pub(crate) async fn post(
                 db = reacquired;
             } else {
                 match diesel::select(exists(
-                    local_whitelist::table
-                        .filter(local_whitelist::email.eq(&refresh_token_stored.email)),
+                    local_whitelist::table.filter(local_whitelist::email.eq(&email)),
                 ))
                 .get_result::<bool>(&mut db)
                 .await
@@ -532,13 +530,7 @@ pub(crate) async fn post(
                 }
             }
 
-            match oauth_email_allowed(
-                &mut db,
-                &refresh_token_stored.client_id,
-                &refresh_token_stored.email,
-            )
-            .await
-            {
+            match oauth_email_allowed(&mut db, &refresh_token_stored.client_id, &email).await {
                 Ok(true) => drop(db),
                 Ok(false) => {
                     let _ = diesel::delete(
@@ -563,7 +555,7 @@ pub(crate) async fn post(
                 &state,
                 &IssuedIdentity {
                     user_id: UserId(refresh_token_stored.user_id),
-                    email: &refresh_token_stored.email,
+                    email: &email,
                     email_verified,
                     name: &refresh_token_stored.name,
                     given_name: given_name.as_deref(),
@@ -592,7 +584,7 @@ pub(crate) async fn post(
                 };
                 if (AccessToken {
                     user_id: UserId(refresh_token_stored.user_id),
-                    email: refresh_token_stored.email.clone(),
+                    email: email.clone(),
                     email_verified,
                     name: refresh_token_stored.name.clone(),
                     given_name: given_name.clone(),
