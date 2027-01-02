@@ -348,9 +348,7 @@ pub(super) mod generate {
                         PendingEmailKind::SignInOauth | PendingEmailKind::SignInStandalone => {
                             "Sign in"
                         }
-                        PendingEmailKind::Manage => {
-                            unreachable!("unsupported email kinds return before send")
-                        }
+                        PendingEmailKind::Manage => "Verify your identity",
                     }
                 );
 
