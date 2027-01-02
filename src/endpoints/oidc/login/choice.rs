@@ -136,7 +136,10 @@ mod email {
         }
 
         if !oauth_email_allowed(&mut db, &backing_state.client_id, email_trimmed).await? {
-            return Ok(message(StatusCode::FORBIDDEN, SIGN_IN_UNAVAILABLE));
+            return Ok(message(
+                StatusCode::FORBIDDEN,
+                "you are not whitelisted for this service",
+            ));
         }
 
         email::generate::make_and_send(
