@@ -125,10 +125,7 @@ async fn post_email(
     }
 
     if !standalone_email_allowed(&mut db, email_trimmed).await? {
-        return Ok(message(
-            StatusCode::FORBIDDEN,
-            "you are not whitelisted for this service",
-        ));
+        return Ok(message(StatusCode::FORBIDDEN, NOT_WHITELISTED));
     }
 
     email::generate::make_and_send(
