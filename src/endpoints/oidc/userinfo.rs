@@ -8,6 +8,7 @@ use axum_extra::TypedHeader;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
 use serde::Serialize;
+use crate::model::AccessToken;
 
 fn invalid_token() -> Response<axum::body::Body> {
     let mut response = StatusCode::UNAUTHORIZED.into_response();
@@ -39,7 +40,7 @@ pub(crate) async fn get(
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
 
-    let Ok(stored) = crate::model::AccessToken::get(&mut db, bearer_uuid).await else {
+    let Ok(stored) = AccessToken::get(&mut db, bearer_uuid).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let Some(mut access_token_stored) = stored else {
@@ -49,7 +50,7 @@ pub(crate) async fn get(
     if access_token_stored.exp < time::UtcDateTime::now() {
         // this is probably a very short span of time
         // but kill the key anyway
-        let _ = crate::model::AccessToken::delete(&mut db, bearer_uuid).await;
+        let _ = AccessToken::delete(&mut db, bearer_uuid).await;
         return invalid_token();
     }
     drop(db);

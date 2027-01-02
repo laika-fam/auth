@@ -13,7 +13,7 @@ use crate::endpoints::cookie::UuidInCookie;
 use crate::endpoints::oidc::oauth_email_allowed;
 use crate::endpoints::response::found_redirect;
 use crate::endpoints::response::redirect_error;
-use crate::model::AccountProvenance;
+use crate::model::{take_standalone_goog_state, AccountProvenance, get_standalone_goog_state};
 use crate::model::AuthCode;
 use crate::model::BackingOauthState;
 use crate::model::Session;
@@ -368,7 +368,7 @@ enum CallbackFlow {
 impl CallbackFlow {
     async fn peek(state: &AppState, id: &uuid::Uuid) -> anyhow::Result<Option<Self>> {
         let mut db = state.db_pool.get().await.context("db down?")?;
-        if let Some(reconsent_for) = crate::model::get_standalone_goog_state(&mut db, *id).await? {
+        if let Some(reconsent_for) = get_standalone_goog_state(&mut db, *id).await? {
             return Ok(Some(Self::Standalone { reconsent_for }));
         }
         Ok(BackingOauthState::get(&mut db, *id).await?.map(Self::Oauth))
@@ -377,7 +377,7 @@ impl CallbackFlow {
     async fn consume(&self, state: &AppState, id: &uuid::Uuid) -> anyhow::Result<Option<Self>> {
         let mut db = state.db_pool.get().await.context("db down?")?;
         match self {
-            Self::Standalone { .. } => Ok(crate::model::take_standalone_goog_state(&mut db, *id)
+            Self::Standalone { .. } => Ok(take_standalone_goog_state(&mut db, *id)
                 .await?
                 .map(|reconsent_for| Self::Standalone { reconsent_for })),
             Self::Oauth(_) => Ok(BackingOauthState::take(&mut db, *id)

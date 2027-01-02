@@ -8,6 +8,8 @@ use axum::http::StatusCode;
 use axum::response::AppendHeaders;
 use axum::response::IntoResponse;
 use axum_extra::extract::PrivateCookieJar;
+use crate::model::Session;
+
 #[axum_macros::debug_handler]
 pub(crate) async fn post(
     State(state): State<AppState>,
@@ -18,7 +20,7 @@ pub(crate) async fn post(
     if let Some(sess_id) = sess.value
         && let Ok(mut db) = state.db_pool.get().await
     {
-        let _ = crate::model::Session::delete(&mut db, sess_id).await;
+        let _ = Session::delete(&mut db, sess_id).await;
     }
 
     cookies = cookies.remove(UuidInCookie::<SessionCookie>::remove(&state));

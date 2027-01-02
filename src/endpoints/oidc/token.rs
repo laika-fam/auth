@@ -8,7 +8,7 @@ use crate::endpoints::callback::goog::refresh_stored_grant;
 use crate::endpoints::oidc::get_client_groups;
 use crate::endpoints::oidc::oauth_email_allowed;
 use crate::endpoints::response::token_error;
-use crate::model::AccessToken;
+use crate::model::{AccessToken, AuthCode};
 use crate::model::UserId;
 use axum::Form;
 use axum::Json;
@@ -179,7 +179,7 @@ pub(crate) async fn post(
                     "db down?",
                 );
             };
-            let auth_code = match crate::model::AuthCode::take(&mut db, code).await {
+            let auth_code = match AuthCode::take(&mut db, code).await {
                 Ok(Some(auth_code)) => auth_code,
                 Ok(None) => {
                     return token_error(
