@@ -86,7 +86,9 @@ impl BackingOauthStateRow {
     fn into_state(self) -> anyhow::Result<BackingOauthState> {
         Ok(BackingOauthState {
             client_id: Arc::from(self.client_id),
-            redirect_uri: Arc::new(url::Url::parse(&self.redirect_uri).context("parse stored redirect_uri")?),
+            redirect_uri: Arc::new(
+                url::Url::parse(&self.redirect_uri).context("parse stored redirect_uri")?,
+            ),
             state: self.state.map(Arc::from),
             nonce: self.nonce.map(Arc::from),
             code_challenge: Arc::from(self.code_challenge),
@@ -469,7 +471,8 @@ impl AuthCodeRow {
             }
             .into_session(),
             client_id: self.client_id.into_boxed_str(),
-            redirect_uri: url::Url::parse(&self.redirect_uri).context("parse stored redirect_uri")?,
+            redirect_uri: url::Url::parse(&self.redirect_uri)
+                .context("parse stored redirect_uri")?,
             nonce: self.nonce.map(String::into_boxed_str),
             code_challenge: self.code_challenge.into_boxed_str(),
         })
