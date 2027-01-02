@@ -41,11 +41,20 @@ export default function ManagePage() {
       <h1>manage account</h1>
       <SignInStatus />
       <Status message={message()} />
-      <Show when={needReproof()}>
-        It has been too long since you last confirmed your email in this browser. In order to
-        manage your account, you will need to verify your email again.
-        <br />
-        <form method="post" action="/email/manage"><button>Send me an email</button></form>
+      <Show
+        when={!needReproof()}
+        fallback={
+          <>
+            It has been too long since you last confirmed your email in this browser. In order to
+            manage your account, you will need to verify your email again.
+            <br />
+            <form method="post" action="/email/manage">
+              <button>Send me an email</button>
+            </form>
+          </>
+        }
+      >
+        management actions coming soon...
       </Show>
     </SessionProvider>
   );
