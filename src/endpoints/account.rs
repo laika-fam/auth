@@ -9,7 +9,7 @@ use crate::db::schema::user_;
 use crate::endpoints::NOT_WHITELISTED;
 use crate::endpoints::SIGN_IN_UNAVAILABLE;
 use crate::endpoints::SameOrigin;
-use crate::endpoints::WithStatusCode;
+use crate::endpoints::WithStatusCode as _;
 use crate::endpoints::callback::goog::goog_authorize_url;
 use crate::endpoints::callback::standalone_email_allowed;
 use crate::endpoints::cookie::BrowserId;
